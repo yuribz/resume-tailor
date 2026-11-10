@@ -11,6 +11,7 @@ from resume_tailor.importer import (
     contact_from_text,
     import_resume,
     in_source,
+    normalize_date,
     slug,
     validation_problem,
 )
@@ -122,7 +123,7 @@ def test_ids_are_unique_even_for_repeated_companies() -> None:
 
 
 def test_bad_dates_are_reported_not_hidden() -> None:
-    bad = {**DRAFT, "experience": [{**DRAFT["experience"][0], "start": "June 2021"}]}
+    bad = {**DRAFT, "experience": [{**DRAFT["experience"][0], "start": "Summer 2022"}]}
     text, _ = build_yaml(bad, SOURCE)
     assert "start" in validation_problem(text)
 
@@ -175,3 +176,26 @@ def test_blank_placeholder_entries_are_dropped() -> None:
     assert r.certifications == () and r.projects == () and len(r.education) == 1
     assert [g.group for g in r.skills] == ["Languages", "Infrastructure"]
     assert validation_problem(text) == ""
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Jun 2021", "2021-06"), ("June 2021", "2021-06"), ("sept 2020", "2020-09"),
+        ("Dec. 2019", "2019-12"), ("06/2021", "2021-06"), ("6-2021", "2021-06"),
+        ("2021", "2021"), ("2021-06", "2021-06"), ("Present", "present"), ("current", "present"),
+        ("", ""), ("Summer 2022", "Summer 2022"), ("13/2021", "13/2021"),
+    ],
+)  # fmt: skip
+def test_normalize_date(raw: str, expected: str) -> None:
+    assert normalize_date(raw) == expected
+
+
+def test_verbatim_model_dates_are_normalized_by_code() -> None:
+    d = {**DRAFT, "experience": [{**DRAFT["experience"][0], "start": "Jun 2021", "end": "Present"}],
+         "education": [{"school": "State University", "degree": "B.S. Computer Science",
+                        "start": "Aug 2015", "end": "May 2019"}]}  # fmt: skip
+    text, _ = build_yaml(d, SOURCE)
+    r = parse_resume(yaml.safe_load(text))
+    assert (r.experience[0].start, r.experience[0].end) == ("2021-06", "present")
+    assert (r.education[0].start, r.education[0].end) == ("2015-08", "2019-05")

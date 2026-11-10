@@ -104,6 +104,30 @@ def _unique(base: str, used: set[str]) -> str:
     return cand
 
 
+_MONTHS = {m: i for i, m in enumerate(
+    "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}  # fmt: skip
+_CURRENT = {"present", "current", "now", "ongoing", "today", "to date"}
+
+
+def normalize_date(value: str) -> str:
+    """'Jun 2021' / 'June 2021' / '06/2021' / '2021' -> YYYY-MM or YYYY; 'Present' -> present.
+
+    Done in code, not by the model: models copy dates verbatim when they feel like it.
+    Anything unrecognised is returned unchanged so validation points at it."""
+    v = value.strip().strip(".")
+    if v.casefold() in _CURRENT:
+        return "present"
+    if re.fullmatch(r"\d{4}(-\d{2})?", v):
+        return v
+    m = re.fullmatch(r"([A-Za-z]{3,9})\.?,?\s+(\d{4})", v)
+    if m and m.group(1)[:3].casefold() in _MONTHS:
+        return f"{m.group(2)}-{_MONTHS[m.group(1)[:3].casefold()]:02d}"
+    m = re.fullmatch(r"(\d{1,2})[/.-](\d{4})", v)
+    if m and 1 <= int(m.group(1)) <= 12:
+        return f"{m.group(2)}-{int(m.group(1)):02d}"
+    return value.strip()
+
+
 def _q(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
@@ -188,8 +212,8 @@ def build_yaml(draft: dict[str, Any], source: str) -> tuple[str, list[str]]:
         lines.append(field("role", str(e.get("role", "")).strip(), "    "))
         lines.append(field("company", str(e.get("company", "")).strip(), "    "))
         lines.append(f"    location: {_q(str(e.get('location', '')).strip())}")
-        lines.append(f"    start: {_q(str(e.get('start', '')).strip())}")
-        lines.append(f"    end: {_q(str(e.get('end', '')).strip())}")
+        lines.append(f"    start: {_q(normalize_date(str(e.get('start', ''))))}")
+        lines.append(f"    end: {_q(normalize_date(str(e.get('end', ''))))}")
         lines += bullets(e.get("bullets", []), eid, "    ")
 
     if draft.get("education"):
@@ -198,8 +222,8 @@ def build_yaml(draft: dict[str, Any], source: str) -> tuple[str, list[str]]:
         lines.append(f"  - id: {_unique(slug(str(ed.get('school', ''))), used)}")
         lines.append(field("school", str(ed.get("school", "")).strip(), "    "))
         lines.append(field("degree", str(ed.get("degree", "")).strip(), "    "))
-        lines.append(f"    start: {_q(str(ed.get('start', '')).strip())}")
-        lines.append(f"    end: {_q(str(ed.get('end', '')).strip())}")
+        lines.append(f"    start: {_q(normalize_date(str(ed.get('start', ''))))}")
+        lines.append(f"    end: {_q(normalize_date(str(ed.get('end', ''))))}")
     if draft.get("projects"):
         lines += ["", "projects:"]
     for p in draft.get("projects", []):
@@ -214,7 +238,7 @@ def build_yaml(draft: dict[str, Any], source: str) -> tuple[str, list[str]]:
         lines.append(f"  - id: {_unique(slug(str(c.get('name', ''))), used)}")
         lines.append(field("name", str(c.get("name", "")).strip(), "    "))
         lines.append(f"    issuer: {_q(str(c.get('issuer', '')).strip())}")
-        lines.append(f"    date: {_q(str(c.get('date', '')).strip())}")
+        lines.append(f"    date: {_q(normalize_date(str(c.get('date', ''))))}")
     return "\n".join(lines) + "\n", checks
 
 
