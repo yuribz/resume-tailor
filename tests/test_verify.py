@@ -231,3 +231,18 @@ def test_letter_numbers_must_come_from_verified_bullets(ctx: Context, resume: Re
 def test_split_sentences_keeps_abbreviations_together() -> None:
     parts = split_sentences("I am a U.S. citizen. I like Go.\nNext line here.")
     assert parts == ["I am a U.S. citizen.", "I like Go.", "Next line here."]
+
+
+def test_letter_cannot_fuse_facts_across_unrelated_bullets(ctx: Context, resume: Resume) -> None:
+    bullets = [b for b in (resume.bullet("acme-1"), resume.bullet("initech-1")) if b]
+    # 40 belongs to the Initech bullet; this sentence is about the FastAPI (Acme) bullet
+    r = verify_letter("I built FastAPI services used by 40 users.", bullets, ctx)
+    assert "number" in {f.kind for f in r[0][1].blocks}
+    # Initech owns a fact in the pool, but the FastAPI work is Acme's
+    r = verify_letter("At Initech I built FastAPI microservices on PostgreSQL.", bullets, ctx)
+    assert "employer" in {f.kind for f in r[0][1].blocks}
+    # a sentence that genuinely draws on both is fine
+    r = verify_letter(
+        "I built FastAPI microservices on PostgreSQL and maintained Django tools for 40 support "
+        "staff.", bullets, ctx)  # fmt: skip
+    assert r[0][1].ok, [(f.kind, f.claim) for f in r[0][1].blocks]

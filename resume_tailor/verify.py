@@ -469,37 +469,43 @@ def split_sentences(text: str) -> list[str]:
     return [p for p in out if p]
 
 
+def _supporting(sentence: str, bullets: Sequence[Bullet]) -> list[Bullet]:
+    """The bullets a sentence demonstrably draws on: >=2 shared content words, else the best one."""
+    toks = _content_tokens(sentence)
+    scored = sorted(((len(toks & _content_tokens(b.text)), b) for b in bullets),
+                    key=lambda x: -x[0])  # fmt: skip
+    strong = [b for n, b in scored if n >= 2]
+    return strong or ([scored[0][1]] if scored and scored[0][0] >= 1 else [])
+
+
 def verify_letter(
     text: str,
     bullets: Sequence[Bullet],
     ctx: Context,
     allowed_names: Iterable[str] = (),
 ) -> list[tuple[str, Verdict]]:
-    """Check each letter sentence. Numbers, technologies and names must come from the verified
-    bullets; ownership verbs are checked against the single best-matching bullet."""
-    pool_text = " ".join(b.text for b in bullets)
-    pool_tags = " ".join(t for b in bullets for t in b.tags)
+    """Check each letter sentence against the verified bullets it draws on.
+
+    Numbers, technologies, names, years and ownership verbs must be grounded in those bullets
+    (not in the whole pool, which would let facts from different jobs be fused), and an employer
+    may only be named if it owns one of them."""
     names = list(allowed_names)
     pool_orgs = {norm(ctx.owners[b.id].company) for b in bullets if b.id in ctx.owners}
     results: list[tuple[str, Verdict]] = []
     for sentence in split_sentences(text):
-        sent_tokens = _content_tokens(sentence)
-        best = max(
-            bullets,
-            key=lambda b: len(sent_tokens & _content_tokens(b.text)),
-            default=None,
-        )
-        best_text = best.text if best and sent_tokens & _content_tokens(best.text) else ""
+        support = _supporting(sentence, bullets)
+        src = " ".join(b.text for b in support)
+        tags = " ".join(t for b in support for t in b.tags)
+        orgs = {norm(ctx.owners[b.id].company) for b in support if b.id in ctx.owners}
         findings: list[Finding] = []
-        findings += _check_numbers(sentence, pool_text)
-        tech, done = _check_tech(sentence, pool_text, pool_tags, ctx)
+        findings += _check_numbers(sentence, src)
+        tech, done = _check_tech(sentence, src, tags, ctx)
         findings += tech
-        findings += _check_entities(sentence, pool_text, pool_tags, names, ctx, done)
-        findings += _check_employers(sentence, pool_orgs, ctx)
-        findings += _check_verbs(sentence, best_text)
-        findings += _check_scope_titles(sentence, pool_text, " ".join(names))
-        findings += _check_direction(sentence, best_text or pool_text)
-        findings += _check_years(sentence, pool_text, None)
+        findings += _check_entities(sentence, src, tags, names, ctx, done)
+        findings += _check_employers(sentence, orgs if support else pool_orgs, ctx)
+        findings += _check_verbs(sentence, src)
+        findings += _check_scope_titles(sentence, src, " ".join(names))
+        findings += _check_direction(sentence, src)
+        findings += _check_years(sentence, src, None)
         results.append((sentence, Verdict(tuple(findings))))
     return results
-
