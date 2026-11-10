@@ -1,0 +1,18 @@
+{
+ "jobs": [
+  {
+   "id": "other",
+   "title": "x",
+   "descriptionPlain": "x",
+   "jobUrl": "",
+   "location": ""
+  },
+  {
+   "id": "00000000-bbbb-4ccc-8ddd-000000000002",
+   "title": " Security Engineer, Cloud",
+   "jobUrl": "https://jobs.ashbyhq.com/hooli/00000000-bbbb-4ccc-8ddd-000000000002",
+   "location": "New York, NY (HQ)",
+   "descriptionPlain": "ABOUT HOOLI\n\nHooli builds fictional finance software for an imaginary customer base. This posting is invented test data and describes no real company, team or role.\n\nWHAT YOU WILL DO\n\nSecure our cloud infrastructure: review IAM policies, run threat modelling sessions, and build detection for suspicious activity. You will work in Python and Terraform on AWS.\n\nWHAT WE LOOK FOR\n\n3+ years in security or infrastructure engineering. Familiarity with Kubernetes, logging pipelines and incident response. Nobody can apply to this posting."
+  }
+ ]
+}

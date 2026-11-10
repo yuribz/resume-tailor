@@ -1,0 +1,27 @@
+{
+ "id": "00000000-aaaa-4bbb-8ccc-000000000001",
+ "text": "Solutions Engineer",
+ "hostedUrl": "https://jobs.lever.co/soylent/00000000-aaaa-4bbb-8ccc-000000000001",
+ "descriptionPlain": "Soylent builds fictional data tooling for an imaginary customer base. This posting is invented test data and describes no real company, team or role.\n\nThe Role\n\nYou will work directly with customers to build and ship data workflows, take them to production, and fix what breaks. You will write Python, talk to users, and decide what to build next.",
+ "description": "<div>Soylent builds fictional data tooling for an imaginary customer base. This posting is invented test data and describes no real company, team or role.</div><div>The Role</div><div>You will work directly with customers to build and ship data workflows, take them to production, and fix what breaks. You will write Python, talk to users, and decide what to build next.</div>",
+ "lists": [
+  {
+   "text": "What We Value",
+   "content": "\n<li>Engineering mindset, focused on delivering production solutions with data pipelines and analytics tools.</li>\n<li>Solving real customer problems, not benchmarks.</li>\n<li>Ability to collaborate with small cross-functional teams.</li>\n"
+  },
+  {
+   "text": "Requirements",
+   "content": "\n<li>Strong Python and SQL.</li>\n<li>Experience with Docker and Kubernetes is a plus.</li>\n<li>Willingness to travel up to 25%.</li>\n"
+  }
+ ],
+ "additionalPlain": "Sample benefits text for tests. Nothing here is real.",
+ "additional": "<div>Sample benefits text for tests. Nothing here is real.</div>",
+ "categories": {
+  "commitment": "Full-time",
+  "location": "London, United Kingdom",
+  "team": "Delta",
+  "allLocations": [
+   "London, United Kingdom"
+  ]
+ }
+}
