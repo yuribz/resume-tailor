@@ -178,3 +178,21 @@ def test_rejected_rewrite_is_kept_for_review_and_can_be_accepted(resume: Resume)
     b = next(x for x in t2.bullets() if x.bullet_id == "acme-2")
     assert b.status == "accepted" and b.text.startswith("Managed")  # the user's explicit override
     assert b in t2.flagged()  # still surfaced in review
+
+
+def test_roles_are_filled_up_to_the_cap_relevant_first_then_master_order(resume: Resume) -> None:
+    # only acme-1 matches; the role's other bullets still follow, in the master's order
+    t = run(resume, analysis(req("FastAPI")))
+    acme = [b.bullet_id for b in t.roles[0].bullets]
+    assert acme == ["acme-1", "acme-2", "acme-3"]
+    assert [b.bullet_id for b in t.roles[1].bullets] == ["initech-1"]
+
+
+def test_per_role_cap_trims_the_least_relevant() -> None:
+    raw = {"contact": {"name": "X"}, "experience": [
+        {"id": "e", "role": "r", "company": "c", "start": "2020", "end": "2021",
+         "bullets": [{"id": f"b{i}", "text": f"Did thing {i}.", "tags": ["rust"] if i == 5 else []}
+                     for i in range(6)]}]}  # fmt: skip
+    t = run(parse_resume(raw), analysis(req("Rust")))
+    ids = [b.bullet_id for b in t.roles[0].bullets]
+    assert len(ids) == 4 and ids[0] == "b5" and ids[1:] == ["b0", "b1", "b2"]

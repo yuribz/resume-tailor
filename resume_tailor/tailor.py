@@ -28,7 +28,6 @@ from .verify import Context, Finding, build_context, verify_line
 
 PER_ROLE_RECENT = 4
 PER_ROLE_OTHER = 3
-MIN_PER_ROLE = 2
 MAX_BULLETS = 14
 MAX_PROJECTS = 2
 
@@ -95,15 +94,11 @@ def bullet_scores(match: MatchResult, analysis: Analysis, resume: Resume) -> dic
 
 
 def _pick(bullets: tuple[Bullet, ...], scores: dict[str, int], limit: int) -> list[Bullet]:
+    """Most relevant first. Space left under the cap is filled with the role's other bullets
+    in the master's order: leaving out a true bullet makes the resume thinner, not more honest."""
     order = {b.id: i for i, b in enumerate(bullets)}
     ranked = sorted(bullets, key=lambda b: (-scores[b.id], order[b.id]))
-    chosen = [b for b in ranked if scores[b.id] > 0][:limit]
-    for b in bullets:  # pad with the master's own order so a role never vanishes or goes bare
-        if len(chosen) >= min(MIN_PER_ROLE, len(bullets)):
-            break
-        if b not in chosen:
-            chosen.append(b)
-    return sorted(chosen, key=lambda b: (-scores[b.id], order[b.id]))
+    return ranked[:limit]
 
 
 def select(resume: Resume, scores: dict[str, int]) -> dict[str, list[Bullet]]:
