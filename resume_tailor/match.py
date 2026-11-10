@@ -254,10 +254,15 @@ def shortlist(req: Requirement, resume: Resume, limit: int = 3) -> list[str]:
 
 
 def suggest_for_gaps(result: MatchResult, resume: Resume, llm: LLM) -> MatchResult:
-    """Ask the model about shortlisted bullets for gaps. Status never changes."""
+    """Ask the model about shortlisted bullets for gaps and unscored requirements.
+
+    Status never changes. Clearance/citizenship are never the model's call."""
     out = []
     for m in result.matches:
-        if m.status != "gap":
+        eligible = m.status == "gap" or (
+            m.status == "review" and m.requirement.category not in ("clearance", "citizenship")
+        )
+        if not eligible:
             out.append(m)
             continue
         found: list[Suggestion] = []
@@ -284,6 +289,8 @@ def render_text(result: MatchResult, resume: Resume) -> str:
     for m in result.matches:
         r = m.requirement
         lines.append(f"[{_LABEL[m.status]}] {r.id} ({r.level}) {r.text}")
+        if r.terms:
+            lines.append(f"    terms: {(' | ' if r.alternatives else ' + ').join(r.terms)}")
         for e in m.evidence:
             b = resume.bullet(e.bullet_id)
             lines.append(f"    - {e.bullet_id} [{e.via}: {e.matched}] {b.text if b else ''}")

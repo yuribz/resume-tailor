@@ -217,3 +217,20 @@ def test_general_experience_requirement_goes_to_review_not_gap(resume: Resume) -
     assert m.status == "review" and "7.4 yrs" in m.notes[0]
     # but a *specific missing skill* with years stays a gap
     assert run(resume, R("Rust", category="skill", years=5)).status == "gap"
+
+
+def test_suggestions_cover_review_items_but_never_deal_breakers(resume: Resume) -> None:
+    lead = R(text="Experience leading a team of engineers", category="experience")
+    citizen = R(text="Must be a US citizen leading teams", category="citizenship")
+    result = match_all(Analysis("mid", (), (), (lead, citizen)), resume, TODAY)
+    assert [m.status for m in result.matches] == ["review", "review"]
+    llm = YesLLM()
+    out = suggest_for_gaps(result, resume, llm)
+    assert [m.status for m in out.matches] == ["review", "review"]  # still unscored
+    assert out.matches[0].suggestions and not out.matches[1].suggestions
+
+
+def test_render_shows_terms_and_combinator(resume: Resume) -> None:
+    a = Analysis("mid", (), (), (R("Python", "Flask"), R("Rust", "Go", alt=True)))
+    out = render_text(match_all(a, resume, TODAY), resume)
+    assert "terms: Python + Flask" in out and "terms: Rust | Go" in out
