@@ -151,11 +151,14 @@ _UNIT_SKIP = frozenset(
 )
 _NUM_RE = re.compile(
     r"(?<![\w.])(\$?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?"
-    r"(?:\s?(%|\+|k\b|m\b|b\b|million\b|billion\b|thousand\b|x\b))?(?:\s+([A-Za-z][A-Za-z-]*))?",
+    r"(?:\s?(%|\+|k\b|m\b|b\b|million\b|billion\b|thousand\b|x\b))?(?:\s+([A-Za-z][A-Za-z-]*))?(?:\s+([A-Za-z][A-Za-z-]*))?",
     re.I,
 )
-_WORD_NUM_RE = re.compile(r"\b(" + "|".join(_WORD_NUMS) + r")\b(?:\s+([A-Za-z][A-Za-z-]*))?", re.I)
-Num = tuple[float, str]
+_WORD_NUM_RE = re.compile(
+    r"\b(" + "|".join(_WORD_NUMS) + r")\b(?:\s+([A-Za-z][A-Za-z-]*))?(?:\s+([A-Za-z][A-Za-z-]*))?",
+    re.I,
+)
+Num = tuple[float, frozenset[str]]  # value, acceptable unit words (empty = unit unknown)
 
 
 def _unit(word: str | None) -> str:
@@ -168,30 +171,37 @@ def number_claims(text: str) -> list[tuple[Num, str]]:
     """(value, unit) pairs with the raw text they came from. Years like 2021 are not numbers."""
     out: list[tuple[Num, str]] = []
     for m in _NUM_RE.finditer(text):
-        dollar, whole, frac, suffix, nxt = m.groups()
+        dollar, whole, frac, suffix, nxt, nxt2 = m.groups()
         value = float(whole.replace(",", "") + (frac or ""))
         if not suffix and not dollar and not frac and 1950 <= value <= 2100 and len(whole) == 4:
             continue
         suffix = suffix or ""
-        unit = ""
+        units: set[str] = set()
         if suffix == "%":
-            unit = "%"
+            units = {"%"}
         elif suffix.lower() == "x":
-            unit = "x"
+            units = {"x"}
         else:
             value *= _MULT.get(suffix.lower(), 1)
-            unit = _unit(nxt)
+            first = _unit(nxt)
+            units = {first} if first else set()
+            if first:  # "40 support staff": either word names the unit
+                units |= {u for u in (_unit(nxt2),) if u}
         if dollar:
-            unit = "$"
-        out.append(((value, unit), m.group(0).strip()))
+            units = {"$"}
+        out.append(((value, frozenset(units)), m.group(0).strip()))
     for m in _WORD_NUM_RE.finditer(text):
-        out.append(((float(_WORD_NUMS[m.group(1).lower()]), _unit(m.group(2))), m.group(0).strip()))
+        first = _unit(m.group(2))
+        second = _unit(m.group(3))
+        units = {u for u in (first, second if first else "") if u}
+        out.append(((float(_WORD_NUMS[m.group(1).lower()]), frozenset(units)), m.group(0).strip()))
     return out
 
 
 def _num_grounded(claim: Num, source: Sequence[Num]) -> bool:
     return any(
-        abs(claim[0] - v) < 1e-9 and (claim[1] == u or not claim[1] or not u) for v, u in source
+        abs(claim[0] - v) < 1e-9 and (not claim[1] or not u or bool(claim[1] & u))
+        for v, u in source
     )
 
 
@@ -469,6 +479,32 @@ def split_sentences(text: str) -> list[str]:
     return [p for p in out if p]
 
 
+LETTER_NOVELTY_LIMIT = 0.5
+_EXPERIENCE_CLAIM = re.compile(
+    r"\b(my (experience|background|work|expertise|skills?|track)|i (have|had|ve|did|do)\b|"
+    r"i've|experience (in|with|of)|skilled|expert|i (built|led|wrote|designed|developed|"
+    r"maintained|managed|ran|created|shipped|delivered|migrated|implemented|worked|used|owned|"
+    r"cut|reduced|improved|automated|deployed))",
+    re.I,
+)
+
+
+def _check_letter_claims(sentence: str, support_text: str, names: Iterable[str]) -> list[Finding]:
+    """Sentences that claim experience must stay close to the bullets they draw on."""
+    if not _EXPERIENCE_CLAIM.search(sentence):
+        return []
+    skip = {w for n in names for w in _words(n)}
+    toks = {t for t in _content_tokens(sentence) if t not in {stem(w) for w in skip}}
+    if not toks:
+        return []
+    novel = toks - _content_tokens(support_text)
+    ratio = len(novel) / len(toks)
+    if ratio > LETTER_NOVELTY_LIMIT:
+        detail = f"experience claim not supported by your bullets ({ratio:.0%} new words)"
+        return [Finding("novelty", BLOCK, ", ".join(sorted(novel)[:6]), detail)]
+    return []
+
+
 def _supporting(sentence: str, bullets: Sequence[Bullet]) -> list[Bullet]:
     """The bullets a sentence demonstrably draws on: >=2 shared content words, else the best one."""
     toks = _content_tokens(sentence)
@@ -507,5 +543,6 @@ def verify_letter(
         findings += _check_scope_titles(sentence, src, " ".join(names))
         findings += _check_direction(sentence, src)
         findings += _check_years(sentence, src, None)
+        findings += _check_letter_claims(sentence, src, names)
         results.append((sentence, Verdict(tuple(findings))))
     return results

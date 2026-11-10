@@ -123,6 +123,11 @@ def _s(v: object) -> str:
     return v.strip() if isinstance(v, str) else ""
 
 
+def _display(slug: str) -> str:
+    """Board slugs are lowercase ids; show them as names (the ATS gives no company field)."""
+    return slug.replace("-", " ").replace("_", " ").title() if slug.islower() else slug
+
+
 def _greenhouse(client: httpx.Client, ref: AtsRef) -> Posting:
     d = _obj(
         _get_json(client, f"https://boards-api.greenhouse.io/v1/boards/{ref.slug}/jobs/{ref.job_id}"),
@@ -130,7 +135,7 @@ def _greenhouse(client: httpx.Client, ref: AtsRef) -> Posting:
     )
     loc = d.get("location")
     return Posting(
-        company=_s(d.get("company_name")) or ref.slug,
+        company=_s(d.get("company_name")) or _display(ref.slug),
         title=_s(d.get("title")),
         description=html_to_text(_s(d.get("content"))),
         url=_s(d.get("absolute_url")),
@@ -152,7 +157,7 @@ def _lever(client: httpx.Client, ref: AtsRef) -> Posting:
     sections.append(_s(d.get("additionalPlain")) or html_to_text(_s(d.get("additional"))))
     cats = d.get("categories")
     return Posting(
-        company=ref.slug,
+        company=_display(ref.slug),
         title=_s(d.get("text")),
         description="\n\n".join(s.strip() for s in sections if s.strip()),
         url=_s(d.get("hostedUrl")),
@@ -171,7 +176,7 @@ def _ashby(client: httpx.Client, ref: AtsRef) -> Posting:
     for j in jobs if isinstance(jobs, list) else []:
         if isinstance(j, dict) and j.get("id") == ref.job_id:
             return Posting(
-                company=ref.slug,
+                company=_display(ref.slug),
                 title=_s(j.get("title")),
                 description=_s(j.get("descriptionPlain"))
                 or html_to_text(_s(j.get("descriptionHtml"))),

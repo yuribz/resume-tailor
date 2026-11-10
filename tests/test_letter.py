@@ -60,8 +60,8 @@ def write(resume: Resume, setup: tuple[Analysis, TailoredResume], llm: ScriptedL
 
 
 GOOD = [
-    "Globex's Backend Engineer role centres on reliable data services, which is the work I do "
-    "at Acme Corp. I built FastAPI microservices handling 2M requests per day on PostgreSQL.",
+    "Globex's Backend Engineer role is the kind of work I want to do next. At Acme Corp I built "
+    "FastAPI microservices handling 2M requests per day on PostgreSQL.",
     "I also led a team of 3 engineers migrating batch jobs to an event-driven pipeline.",
 ]
 
@@ -86,7 +86,7 @@ def test_unsupported_sentences_are_removed_and_reported(
     assert "12 years" not in r.text and "Initech" not in r.text
     kinds = {f.kind for _, fs in r.removed for f in fs}
     assert {"number", "verb", "posting-only", "employer"} <= kinds
-    assert len(r.removed) == 3
+    assert len(r.removed) == 3, [s for s, _ in r.removed]
     assert "2M requests per day" in r.body  # honest sentences survive
 
 
