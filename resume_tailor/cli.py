@@ -12,9 +12,11 @@ from pathlib import Path
 import httpx
 
 from . import doctor
-from .analyze import analyze
+from .analyze import analyze, description_budget
 from .cache import JsonCache
+from .compare import check_models_pulled, compare_models, render_comparison
 from .config import PROFILES, Config, ConfigError, load_config
+from .importer import ImportDraftError, import_resume
 from .llm import LLMError, OllamaLLM, stderr_progress
 from .match import match_all, render_text, suggest_for_gaps
 from .models import Posting
@@ -138,6 +140,56 @@ def _cmd_tailor(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> 
     return 0
 
 
+def _cmd_compare(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> int:
+    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    if len(models) < 2:
+        print("error: --models needs two or more, e.g. qwen3:4b,qwen3:14b", file=sys.stderr)
+        return 1
+    if problem := check_models_pulled(cfg, client, models):
+        print(f"error: {problem}", file=sys.stderr)
+        return 1
+    opts = Options(rephrase=args.rephrase or cfg.rephrase, letter=True, suggest=args.suggest)
+    try:
+        resume = load_resume(cfg.resume)
+        posting = _load_posting(cfg, args, client)
+        print(f"{posting.title} @ {posting.company}: comparing {', '.join(models)}")
+        runs = compare_models(
+            cfg, posting, resume, models, client, opts, date.today(), args.cached, stderr_progress
+        )
+    except (ResumeError, SourceError, LLMError) as e:
+        print(f"\nerror: {e}", file=sys.stderr)
+        return 1
+    print("\n" + render_comparison(runs))
+    return 0
+
+
+def _cmd_import(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> int:
+    out = Path(args.out) if args.out else cfg.resume.with_name("master.draft.yaml")
+    if out.exists() and not args.force:
+        print(f"error: {out} exists; pass --force to overwrite it", file=sys.stderr)
+        return 1
+    if out.resolve() == cfg.resume.resolve():
+        print("error: will not overwrite your master resume", file=sys.stderr)
+        return 1
+    try:
+        text = Path(args.file).read_text(encoding="utf-8")
+        llm = OllamaLLM(cfg.llm, client, JsonCache(cfg.cache_dir / "llm"), stderr_progress)
+        budget = description_budget(cfg.llm.num_ctx) // 2  # the JSON answer needs room too
+        yaml_text, checks, problem = import_resume(text, llm, budget)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(yaml_text, encoding="utf-8")
+    except (OSError, ImportDraftError, LLMError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"wrote DRAFT {out}")
+    print(f"  {len(checks)} item(s) marked CHECK (not found verbatim in your text)")
+    if problem:
+        print(f"  does not load yet: {problem}")
+    print("Review every line, fix it, then save it as your master resume:")
+    print(f"  mv {out} {cfg.resume}")
+    return 0
+
+
 def _cmd_review(args: argparse.Namespace) -> int:
     path = Path(args.dir) / STATE
     try:
@@ -185,6 +237,18 @@ def build_parser() -> argparse.ArgumentParser:
     tl.add_argument("--suggest", action="store_true", help="ask the model about gaps (advisory)")
     tl.add_argument("--force", action="store_true", help="regenerate even if up to date")
 
+    cp = sub.add_parser("compare", parents=[common], help="same job through several models")
+    _add_source_args(cp)
+    cp.add_argument("--models", required=True, help="comma-separated, e.g. qwen3:4b,qwen3:14b")
+    cp.add_argument("--rephrase", action="store_true")
+    cp.add_argument("--suggest", action="store_true")
+    cp.add_argument("--cached", action="store_true", help="reuse cached model calls (skews timing)")
+
+    im = sub.add_parser("import", parents=[common], help="draft a master resume from text")
+    im.add_argument("file", help="your resume as .md or .txt")
+    im.add_argument("--out", help="where to write the draft (default: next to the master)")
+    im.add_argument("--force", action="store_true", help="overwrite an existing draft")
+
     rv = sub.add_parser("review", help="show flagged lines, gaps and deal-breakers")
     rv.add_argument("dir", type=Path, help="an output directory made by `tailor`")
     return ap
@@ -210,6 +274,10 @@ def main(argv: Sequence[str] | None = None, client: httpx.Client | None = None) 
             return _cmd_match(cfg, args, http)
         if args.cmd == "tailor":
             return _cmd_tailor(cfg, args, http)
+        if args.cmd == "compare":
+            return _cmd_compare(cfg, args, http)
+        if args.cmd == "import":
+            return _cmd_import(cfg, args, http)
         return 2
     finally:
         if own:
