@@ -250,3 +250,10 @@ def test_descriptive_terms_are_not_matched_lexically(resume: Resume) -> None:
     assert m.status == "review"
     # a real skill next to a phrase is still matched, the phrase is ignored
     assert run(resume, R("Python", phrase)).status == "covered"
+
+
+def test_unmatched_experience_requirement_is_review_not_gap(resume: Resume) -> None:
+    m = run(resume, R("distributed teams", "remote teams", text="Lead remote teams",
+                      category="experience"))  # fmt: skip
+    assert m.status == "review" and "your judgment" in m.notes[0]
+    assert run(resume, R("distributed teams", category="skill")).status == "gap"
