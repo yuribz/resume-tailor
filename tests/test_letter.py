@@ -104,7 +104,7 @@ def test_persistent_cliche_is_reported_not_hidden(
 ) -> None:
     llm = ScriptedLLM(["I am a team player. I built FastAPI services on PostgreSQL."])
     r = write(resume, setup, llm)
-    assert r.attempts == 2 and "team player" in r.cliches
+    assert r.attempts == 3 and "team player" in r.cliches
 
 
 def test_overlong_letter_is_retried_then_trimmed_to_budget(
@@ -113,7 +113,7 @@ def test_overlong_letter_is_retried_then_trimmed_to_budget(
     filler = " ".join(["I built FastAPI microservices on PostgreSQL."] * 60)
     llm = ScriptedLLM([filler])
     r = write(resume, setup, llm)
-    assert r.attempts == 2 and "too long" in llm.prompts[1]
+    assert r.attempts == 3 and "too long" in llm.prompts[1]
     assert word_count(r.body) <= BODY_BUDGET and r.words < 250
 
 
@@ -136,3 +136,24 @@ def test_tech_unknown_to_resume_and_posting_is_still_removed(
     r = write(resume, setup, ScriptedLLM(GOOD + ["I also shipped services with Haskell."]))
     assert "Haskell" not in r.text
     assert "entity" in {f.kind for _, fs in r.removed for f in fs}
+
+
+def test_rejected_sentences_are_fed_back_and_the_clean_draft_wins(
+    resume: Resume, setup: tuple[Analysis, TailoredResume]
+) -> None:
+    first = GOOD + ["I managed 10 engineers."]
+    llm = ScriptedLLM(first, GOOD)
+    r = write(resume, setup, llm)
+    assert r.attempts == 2 and not r.removed
+    assert "I managed 10 engineers" in llm.prompts[1] and "deleted" in llm.prompts[1]
+    assert "number" in llm.prompts[1] and "verb" in llm.prompts[1]  # the reasons are included
+
+
+def test_best_draft_is_kept_even_if_a_later_one_is_worse(
+    resume: Resume, setup: tuple[Analysis, TailoredResume]
+) -> None:
+    worse = ["I managed 10 engineers.", "I have 12 years of experience using Terraform."]
+    llm = ScriptedLLM(GOOD + ["I managed 10 engineers."], worse, worse)
+    r = write(resume, setup, llm)
+    assert r.attempts == 3
+    assert len(r.removed) == 1 and "2M requests per day" in r.body  # the first draft, not the last
