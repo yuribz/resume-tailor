@@ -279,3 +279,14 @@ def test_letter_experience_claims_must_stay_close_to_the_bullets(
     (_, v), = verify_letter("Hooli's cloud security role is the kind of problem I like.", bullets,
                             ctx, names)  # fmt: skip
     assert v.ok, [(f.kind, f.claim) for f in v.blocks]
+
+
+def test_letter_embellishment_after_a_true_clause_is_caught(ctx: Context, resume: Resume) -> None:
+    bullets = [b for b in (resume.bullet("initech-1"),) if b]
+    (_, v), = verify_letter(
+        "I maintained internal Django tools used by 40 support staff, ensuring they had the "
+        "resources needed to perform their roles effectively.", bullets, ctx)  # fmt: skip
+    assert "novelty" in {f.kind for f in v.blocks}
+    (_, v), = verify_letter("I maintained internal Django tools used by 40 support staff.",
+                            bullets, ctx)  # fmt: skip
+    assert v.ok
