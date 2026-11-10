@@ -1,0 +1,58 @@
+# Fictional person for tests. Not a real resume.
+contact:
+  name: Jordan Example
+  location: Springfield, USA
+  email: jordan@example.com
+  phone: 555-0100
+  links: [github.com/jordan-example]
+summary: Backend engineer focused on Python services and data pipelines.
+skills:
+  - group: Languages
+    items: [Python, SQL, Go]
+  - group: Infrastructure
+    items: [PostgreSQL, Docker, AWS]
+experience:
+  - id: acme
+    role: Software Engineer
+    company: Acme Corp
+    location: Remote
+    start: 2021-06
+    end: present
+    bullets:
+      - id: acme-1
+        text: Built FastAPI microservices handling 2M requests per day on PostgreSQL.
+        tags: [python, fastapi, postgresql, backend]
+      - id: acme-2
+        text: Led a team of 3 engineers migrating batch jobs to an event-driven pipeline.
+        tags: [leadership, pipelines]
+      - id: acme-3
+        text: Cut nightly ETL runtime from 4 hours to 50 minutes by rewriting queries.
+        tags: [sql, performance, etl]
+  - id: initech
+    role: Junior Developer
+    company: Initech
+    start: 2019-07
+    end: 2021-05
+    bullets:
+      - id: initech-1
+        text: Maintained internal Django tools used by 40 support staff.
+        tags: [python, django]
+education:
+  - id: state-u
+    school: State University
+    degree: B.S. Computer Science
+    start: 2015
+    end: 2019
+projects:
+  - id: logtail
+    name: logtail
+    link: github.com/jordan-example/logtail
+    bullets:
+      - id: logtail-1
+        text: Wrote a Go CLI that tails and filters structured logs.
+        tags: [go, cli]
+certifications:
+  - id: aws-saa
+    name: AWS Solutions Architect Associate
+    issuer: Amazon Web Services
+    date: 2022-03
