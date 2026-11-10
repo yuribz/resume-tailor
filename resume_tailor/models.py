@@ -34,8 +34,9 @@ class Requirement:
     quote: str  # verbatim from the posting (checked)
     level: str  # must | nice
     category: str  # skill | experience | education | clearance | citizenship | other
-    terms: tuple[str, ...] = ()  # one skill and its spellings; empty for non-skill requirements
+    terms: tuple[str, ...] = ()  # each distinct skill named; empty for non-skill requirements
     years: int = 0  # explicitly stated years of experience, else 0
+    alternatives: bool = False  # terms are interchangeable options ("X or Y"), not all required
 
 
 @dataclass(frozen=True)
