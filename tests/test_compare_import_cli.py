@@ -206,8 +206,9 @@ def test_pairing_uses_terms_when_a_quote_has_several_requirements() -> None:
     assert only_a == [rs] and only_b == []
 
 
-def test_terms_difference_is_reported() -> None:
-    a = run_for("a", analysis_reply(["Python", "Rust"]), 1.0, 10)
-    b = run_for("b", analysis_reply(["Python", "Rust"]), 1.0, 10)
+def test_terms_difference_is_reported_when_statuses_agree() -> None:
+    a = run_for("a", analysis_reply(["Python"]), 1.0, 10)
+    b = run_for("b", analysis_reply(["PostgreSQL"]), 1.0, 10)  # both covered, one shared quote
     text = render_comparison([a, b])
-    assert "skill terms differ" not in text
+    assert "skill terms differ" in text and "[python] vs [postgresql]" in text
+    assert "status differs" not in text
