@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from resume_tailor.cli import main
+from resume_tailor.config import ConfigError, load_config, parse_config
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+def cfg_from(text: str, tmp_path: Path):  # type: ignore[no-untyped-def]
+    p = tmp_path / "config.yaml"
+    p.write_text(text, encoding="utf-8")
+    return load_config(p)
+
+
+def test_defaults_and_profile_presets(tmp_path: Path) -> None:
+    assert cfg_from("{}", tmp_path).llm.model == "qwen3:14b"
+    light = cfg_from("llm: {profile: light}", tmp_path).llm
+    assert (light.model, light.num_ctx) == ("qwen3:4b", 4096)
+    assert cfg_from("llm: {profile: balanced}", tmp_path).llm.model == "qwen3:8b"
+
+
+def test_explicit_keys_override_profile(tmp_path: Path) -> None:
+    llm = cfg_from("llm: {profile: light, model: qwen3:8b, num_ctx: 2048}", tmp_path).llm
+    assert (llm.model, llm.num_ctx, llm.timeout_seconds) == ("qwen3:8b", 2048, 600.0)
+
+
+def test_paths_resolve_against_config_dir(tmp_path: Path) -> None:
+    c = cfg_from("resume: r/m.yaml\noutput_dir: /abs/out", tmp_path)
+    assert c.resume == (tmp_path / "r" / "m.yaml").resolve()
+    assert c.output_dir == Path("/abs/out")
+
+
+@pytest.mark.parametrize(
+    ("text", "msg"),
+    [
+        ("llm: {profile: huge}", "llm.profile"),
+        ("llm: {temperature: 2}", "temperature"),
+        ("llm: {num_ctx: 10}", "num_ctx"),
+        ("llm: {num_ctx: abc}", "bad value"),
+        ("jobpoller: {command: []}", "jobpoller.command"),
+        ("[1]", "mapping"),
+    ],
+)
+def test_bad_config(text: str, msg: str, tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match=msg):
+        cfg_from(text, tmp_path)
+
+
+def test_missing_config_points_to_init(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="init"):
+        load_config(tmp_path / "nope.yaml")
+    assert parse_config(None, tmp_path / "c.yaml").rephrase is False
+
+
+def ollama(models: list[str] | None) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if models is None:
+            raise httpx.ConnectError("refused")
+        assert request.url.path == "/api/tags"
+        return httpx.Response(200, json={"models": [{"name": m} for m in models]})
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def setup(tmp_path: Path, extra: str = "") -> Path:
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        f"resume: {FIX / 'sample_resume.yaml'}\njobpoller: {{command: [python3]}}\n{extra}",
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def test_init_ready(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cfg = setup(tmp_path)
+    assert main(["init", "-c", str(cfg)], ollama(["qwen3:14b"])) == 0
+    out = capsys.readouterr().out
+    assert "[ok  ] master resume" in out and "[ok  ] model qwen3:14b" in out
+
+
+def test_init_reports_missing_model_with_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = setup(tmp_path, "llm: {profile: light}\n")
+    assert main(["init", "-c", str(cfg)], ollama(["qwen3:14b"])) == 1
+    assert "ollama pull qwen3:4b" in capsys.readouterr().out
+
+
+def test_init_ollama_down_and_missing_resume(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("resume: nope.yaml\n", encoding="utf-8")
+    assert main(["init", "-c", str(cfg)], ollama(None)) == 1
+    out = capsys.readouterr().out
+    assert "ollama serve" in out and "resume-tailor import" in out
+    assert "[warn] jobpoller command" in out  # optional: never fails init
+
+
+def test_init_creates_config_with_profile(tmp_path: Path) -> None:
+    cfg = tmp_path / "config.yaml"
+    main(["init", "-c", str(cfg), "--profile", "light"], ollama([]))
+    assert load_config(cfg).llm.profile == "light"
+
+
+def test_posting_from_file_and_url(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cfg = setup(tmp_path)
+    f = tmp_path / "job.txt"
+    f.write_text("Need Python.", encoding="utf-8")
+    assert main(["posting", "-c", str(cfg), "--file", str(f), "--company", "Acme"], ollama([])) == 0
+    assert "Need Python." in capsys.readouterr().out
+
+    board = (FIX / "ashby_board.json").read_bytes()
+    jid = json.loads(board)["jobs"][1]["id"]
+    c = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=board)))
+    url = f"https://jobs.ashbyhq.com/hooli/{jid}"
+    assert main(["posting", "-c", str(cfg), "--url", url], c) == 0
+    assert "[ashby]" in capsys.readouterr().out
+
+
+def test_posting_error_is_clean(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cfg = setup(tmp_path)
+    argv = ["posting", "-c", str(cfg), "--url", "https://linkedin.com/jobs/1"]
+    assert main(argv, ollama([])) == 1
+    assert "--file" in capsys.readouterr().err
