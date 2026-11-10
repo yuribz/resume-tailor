@@ -10,7 +10,12 @@ import pytest
 import yaml
 
 from resume_tailor.cli import main
-from resume_tailor.compare import ModelRun, check_models_pulled, render_comparison
+from resume_tailor.compare import (
+    ModelRun,
+    check_models_pulled,
+    pair_requirements,
+    render_comparison,
+)
 from resume_tailor.config import Config, parse_config
 from resume_tailor.llm import CallStats
 from resume_tailor.models import Posting
@@ -179,3 +184,30 @@ def test_import_too_long_for_the_profile(tmp_path: Path, capsys: pytest.CaptureF
     client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500)))
     assert main(["import", str(src), "-c", str(cfg)], client) == 1
     assert "heavier" in capsys.readouterr().err
+
+
+def _m(terms: list[str], quote: str = QUOTE, text: str = "", status: str = "covered") -> Any:
+    from resume_tailor.models import Requirement, RequirementMatch
+
+    r = Requirement("r", text or " ".join(terms), quote, "must", "skill", tuple(terms))
+    return RequirementMatch(r, status)
+
+
+def test_pairing_ignores_different_terms_for_the_same_single_quote() -> None:
+    a, b = _m(["four-nines", "SLOs"], "own services at four nines"), _m([], "own services at four nines")
+    pairs, only_a, only_b = pair_requirements([a], [b])
+    assert pairs == [(a, b)] and not only_a and not only_b
+
+
+def test_pairing_uses_terms_when_a_quote_has_several_requirements() -> None:
+    py, rs = _m(["Python"]), _m(["Rust"])
+    pairs, only_a, only_b = pair_requirements([py, rs], [_m(["Python"])])
+    assert len(pairs) == 1 and pairs[0][0] is py
+    assert only_a == [rs] and only_b == []
+
+
+def test_terms_difference_is_reported() -> None:
+    a = run_for("a", analysis_reply(["Python", "Rust"]), 1.0, 10)
+    b = run_for("b", analysis_reply(["Python", "Rust"]), 1.0, 10)
+    text = render_comparison([a, b])
+    assert "skill terms differ" not in text
