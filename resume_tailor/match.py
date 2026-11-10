@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 
 from .llm import LLM
@@ -92,63 +92,124 @@ def estimate_years(resume: Resume, bullet_ids: set[str], today: date) -> float:
 # --- matching ------------------------------------------------------------------------------
 
 
+def _career_years(resume: Resume, today: date) -> float:
+    return estimate_years(resume, {b.id for b in resume.all_bullets()}, today)
+
+
+def _best(evs: list[Evidence]) -> tuple[Evidence, ...]:
+    by_id: dict[str, Evidence] = {}
+    for e in evs:
+        if e.bullet_id not in by_id or e.score > by_id[e.bullet_id].score:
+            by_id[e.bullet_id] = e
+    ranked = sorted(by_id.values(), key=lambda e: -e.score)  # stable: ties keep resume order
+    return tuple(ranked[:MAX_EVIDENCE])
+
+
+@dataclass(frozen=True)
+class _TermResult:
+    term: str
+    state: str  # covered | skill | related | missing
+    same: tuple[Evidence, ...] = ()
+    related: tuple[Evidence, ...] = ()
+    skills: tuple[str, ...] = ()
+    related_names: tuple[str, ...] = ()
+
+
+_RANK = {"covered": 3, "skill": 2, "related": 1, "missing": 0}
+
+
+def _term_result(term: str, resume: Resume, idx: AliasIndex) -> _TermResult:
+    forms = idx.same_forms(term)
+    same = _bullet_scan(resume, forms, term, related=False)
+    skills = tuple(dict.fromkeys(_skill_hits(resume, forms)))
+    rforms = idx.related_forms(term)
+    related = _bullet_scan(resume, rforms, term, related=True) if rforms else []
+    rskills = _skill_hits(resume, rforms) if rforms else []
+    names = tuple(dict.fromkeys([e.matched for e in related] + rskills))
+    if same:
+        state = "covered"
+    elif skills:
+        state = "skill"
+    elif related or rskills:
+        state = "related"
+    else:
+        state = "missing"
+    return _TermResult(term, state, tuple(same), tuple(related), skills, names)
+
+
+def _distinct_terms(terms: tuple[str, ...], idx: AliasIndex) -> list[str]:
+    """Drop terms that are just another spelling of one already listed."""
+    out: list[str] = []
+    for t in terms:
+        if not any(norm(t) in {norm(f) for f in idx.same_forms(o)} for o in out):
+            out.append(t)
+    return out
+
+
 def match_requirement(
     req: Requirement, resume: Resume, idx: AliasIndex, today: date
 ) -> RequirementMatch:
     if not req.terms:
+        if req.category == "experience" and req.years:
+            total = _career_years(resume, today)
+            return RequirementMatch(
+                req, "review",
+                notes=(f"general experience: about {total:.1f} yrs of dated roles vs "
+                       f"{req.years}+ required - check",),
+            )  # fmt: skip
         note = {
             "clearance": "deal-breaker: confirm you can meet this",
             "citizenship": "deal-breaker: confirm you can meet this",
         }.get(req.category, "no skill to match automatically; your judgment")
         return RequirementMatch(req, "review", notes=(note,))
 
-    same: list[Evidence] = []
-    related: list[Evidence] = []
-    skills: list[str] = []
-    related_skills: list[str] = []
-    for term in req.terms:
-        forms = idx.same_forms(term)
-        same += _bullet_scan(resume, forms, term, related=False)
-        skills += _skill_hits(resume, forms)
-        rforms = idx.related_forms(term)
-        if rforms:
-            related += _bullet_scan(resume, rforms, term, related=True)
-            related_skills += _skill_hits(resume, rforms)
-
-    def best(evs: list[Evidence]) -> tuple[Evidence, ...]:
-        by_id: dict[str, Evidence] = {}
-        for e in evs:
-            if e.bullet_id not in by_id or e.score > by_id[e.bullet_id].score:
-                by_id[e.bullet_id] = e
-        ordered = sorted(by_id.values(), key=lambda e: -e.score)  # stable: resume order on ties
-        return tuple(ordered[:MAX_EVIDENCE])
+    results = [_term_result(t, resume, idx) for t in _distinct_terms(req.terms, idx)]
+    if req.alternatives:  # any one option is enough: judge by the best one
+        results = [max(results, key=lambda r: _RANK[r.state])]
 
     notes: list[str] = []
-    skills_t = tuple(dict.fromkeys(skills))
-    if same:
-        status, evidence = "covered", best(same)
-        if req.years:
-            est = estimate_years(resume, {e.bullet_id for e in same}, today)
-            if est < req.years:
-                status = "partial"
-                notes.append(
-                    f"estimate {est:.1f} yrs shown in dated roles vs {req.years}+ required - check"
-                )
-            else:
-                notes.append(f"estimate {est:.1f} yrs vs {req.years}+ required - check")
-    elif skills_t:
-        status, evidence = "partial", ()
-        notes.append("listed under skills but no bullet demonstrates it")
-    elif related or related_skills:
-        status, evidence = "partial", best(related)
-        rel = ", ".join(dict.fromkeys([e.matched for e in related] + related_skills))
-        notes.append(f"only related experience ({rel}), not the same skill")
+    states = {r.state for r in results}
+    if states == {"covered"}:
+        status = "covered"
+    elif states == {"missing"}:
+        status = "gap"
     else:
-        status, evidence = "gap", ()
-    if any(e.alias for e in evidence):
-        notes.append("matched via alias: " + ", ".join(
-            dict.fromkeys(f"{e.matched}" for e in evidence if e.alias)))  # fmt: skip
-    return RequirementMatch(req, status, evidence, skills_t, tuple(notes))
+        status = "partial"
+        for r in results:
+            if r.state == "missing":
+                notes.append(f"not found in resume: {r.term}")
+            elif r.state == "skill":
+                notes.append(f"{r.term}: listed under skills but no bullet demonstrates it")
+            elif r.state == "related":
+                notes.append(
+                    f"{r.term}: only related experience ({', '.join(r.related_names)}), "
+                    "not the same skill"
+                )
+    same = [e for r in results for e in r.same]
+    related = [e for r in results for e in r.related if r.state == "related"]
+    evidence = _best(same) if same else _best(related)
+    skills = tuple(dict.fromkeys(k for r in results for k in r.skills))
+
+    if status == "covered" and req.years:
+        est = estimate_years(resume, {e.bullet_id for e in same}, today)
+        if est < req.years:
+            status = "partial"
+            notes.append(
+                f"estimate {est:.1f} yrs shown in dated roles vs {req.years}+ required - check"
+            )
+        else:
+            notes.append(f"estimate {est:.1f} yrs vs {req.years}+ required - check")
+    if status == "gap" and req.category == "experience" and req.years:
+        total = _career_years(resume, today)
+        status = "review"
+        notes.append(
+            f"no matching skill found; general experience about {total:.1f} yrs vs "
+            f"{req.years}+ required - check"
+        )
+    aliased = dict.fromkeys(e.matched for e in evidence if e.alias)
+    if aliased:
+        notes.append("matched via alias: " + ", ".join(aliased))
+    return RequirementMatch(req, status, evidence, skills, tuple(notes))
 
 
 def match_all(analysis: Analysis, resume: Resume, today: date) -> MatchResult:

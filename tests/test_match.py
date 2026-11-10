@@ -28,8 +28,10 @@ def resume() -> Resume:
 
 
 def R(*terms: str, text: str = "", level: str = "must", category: str = "skill",
-      years: int = 0) -> Requirement:  # fmt: skip
-    return Requirement("r1", text or " ".join(terms), "quote quote", level, category, terms, years)
+      years: int = 0, alt: bool = False) -> Requirement:  # fmt: skip
+    return Requirement(
+        "r1", text or " ".join(terms), "quote quote", level, category, terms, years, alt
+    )
 
 
 def run(resume: Resume, req: Requirement):  # type: ignore[no-untyped-def]
@@ -174,3 +176,44 @@ def test_suggestions_are_advisory_and_only_for_gaps(resume: Resume) -> None:
 def test_shortlist_ignores_zero_overlap(resume: Resume) -> None:
     assert shortlist(R("zebras", text="Zebra husbandry"), resume) == []
     assert shortlist(R(text="batch jobs migration"), resume)[0] == "acme-2"
+
+
+# --- multi-term semantics (regression: "Python (Flask) and Terraform" was marked covered) ---
+
+
+def test_all_terms_required_by_default(resume: Resume) -> None:
+    m = run(resume, R("Python", "Flask", "Terraform"))
+    assert m.status == "partial"  # Python is real; Flask and Terraform are not in the resume
+    assert "not found in resume: Flask" in m.notes
+    assert "not found in resume: Terraform" in m.notes
+    assert {e.bullet_id for e in m.evidence} == {"acme-1", "initech-1"}  # only Python's evidence
+
+
+def test_all_terms_covered_is_covered(resume: Resume) -> None:
+    assert run(resume, R("Python", "PostgreSQL")).status == "covered"
+
+
+def test_all_terms_missing_is_gap(resume: Resume) -> None:
+    assert run(resume, R("Rust", "Haskell")).status == "gap"
+
+
+def test_alternatives_use_the_best_option(resume: Resume) -> None:
+    m = run(resume, R("Rust", "Python", "Haskell", alt=True))
+    assert m.status == "covered" and {e.bullet_id for e in m.evidence} >= {"acme-1"}
+    assert run(resume, R("Rust", "Haskell", alt=True)).status == "gap"
+
+
+def test_spelling_variants_are_one_term_not_two(resume: Resume) -> None:
+    # "Postgres" and "PostgreSQL" are one skill; the second must not count as a separate need
+    assert run(resume, R("PostgreSQL", "Postgres")).status == "covered"
+    assert run(resume, R("Rust", "Rust")).status == "gap"
+
+
+def test_general_experience_requirement_goes_to_review_not_gap(resume: Resume) -> None:
+    m = run(resume, R("software", text="5 years building software", category="experience", years=5))
+    assert m.status == "review"
+    assert "7.4 yrs" in " ".join(m.notes)  # Jul 2019 .. Nov 2026 across both roles
+    m = run(resume, R(text="5 years building software", category="experience", years=5))
+    assert m.status == "review" and "7.4 yrs" in m.notes[0]
+    # but a *specific missing skill* with years stays a gap
+    assert run(resume, R("Rust", category="skill", years=5)).status == "gap"

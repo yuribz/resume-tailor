@@ -29,8 +29,11 @@ SCHEMA: dict[str, Any] = {
                     "category": {"type": "string", "enum": list(CATEGORIES)},
                     "terms": {"type": "array", "items": {"type": "string"}},
                     "years": {"type": "integer"},
+                    "alternatives": {"type": "boolean"},
                 },
-                "required": ["text", "quote", "level", "category", "terms", "years"],
+                "required": [
+                    "text", "quote", "level", "category", "terms", "years", "alternatives",
+                ],
             },
         },
     },
@@ -42,9 +45,13 @@ SYSTEM = """You extract structured facts from a job posting. Rules:
 - One requirement per distinct skill or qualification. Split "Python and PostgreSQL" into two.
 - "quote" must be copied exactly, character for character, from the posting.
 - level: "must" for required/must/you have/X+ years; "nice" for preferred/bonus/plus.
-- category "skill" for technologies, tools, languages, methods. Put the skill's name in "terms"
-  (the name as written plus any abbreviation the posting itself uses). Use an empty list for
-  non-skill requirements.
+- category "skill" for technologies, tools, languages, methods; "experience" for general
+  experience such as "5 years building software".
+- "terms": one entry per distinct technology/skill named in the requirement ("Python (Flask) and
+  Terraform" -> ["Python", "Flask", "Terraform"]). Do not add synonyms. Empty list when the
+  requirement names no specific technology.
+- "alternatives": true only when the posting offers interchangeable options ("AWS, GCP or
+  Azure", "such as", "e.g."); false when all the terms are needed.
 - "years": the number of years only if the posting states one for this requirement, else 0.
 - At most 25 requirements; keep the most important. Respond with JSON only."""
 
@@ -116,6 +123,9 @@ def quote_in(quote: str, text: str) -> bool:
     return len(q) >= 8 and q in _canon(text)
 
 
+_ALT_WORDS = re.compile(r"\bor\b|/|\bsuch as\b|\be\.g\.|\beither\b|\bsimilar\b|\band/or\b", re.I)
+
+
 def _strs(v: object) -> tuple[str, ...]:
     if not isinstance(v, list):
         return ()
@@ -154,6 +164,8 @@ def parse_analysis(data: dict[str, Any], posting_text: str) -> Analysis:
                 category=category if category in CATEGORIES else "other",
                 terms=_strs(item.get("terms")),
                 years=years if isinstance(years, int) and 0 < years < 50 else 0,
+                # the model may claim alternatives only if the quote really offers options
+                alternatives=item.get("alternatives") is True and bool(_ALT_WORDS.search(quote)),
             )
         )
     sen = data.get("seniority")

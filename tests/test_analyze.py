@@ -132,3 +132,15 @@ def test_deal_breaker_in_truncated_part_is_still_found() -> None:
     llm = FakeLLM({"seniority": "mid", "requirements": []})
     a = analyze("T", "C", long, llm, 2048)
     assert any("citizenship" in d.lower() for d in a.deal_breakers)
+
+
+def test_alternatives_flag_needs_option_words_in_the_quote() -> None:
+    text = "Experience with AWS, GCP or Azure.\nExperience with Python and Terraform required."
+    data = {"requirements": [
+        req("Cloud", "Experience with AWS, GCP or Azure.", alternatives=True),
+        req("Py+TF", "Experience with Python and Terraform required", alternatives=True),
+        req("Cloud2", "Experience with AWS, GCP or Azure.", alternatives=False),
+    ]}  # fmt: skip
+    a = parse_analysis(data, text)
+    # the model claiming "alternatives" for an all-of quote is ignored
+    assert [r.alternatives for r in a.requirements] == [True, False, False]
