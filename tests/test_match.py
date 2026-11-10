@@ -240,3 +240,13 @@ def test_shortlist_survives_inflection(resume: Resume) -> None:
     # "leading ... teams" must reach the bullet "Led a team of 3 engineers"
     r = R(text="Experience leading distributed and remote teams", category="experience")
     assert shortlist(r, resume)[0] == "acme-2"
+
+
+def test_descriptive_terms_are_not_matched_lexically(resume: Resume) -> None:
+    phrase = "building and owning large-scale distributed services"
+    m = run(resume, R(phrase, text="Proven track record owning services", category="skill"))
+    assert m.status == "review"  # not a GAP: a sentence is not a skill we failed to find
+    m = run(resume, R("four-nines (99.99%) SLOs", text="SLO ownership"))
+    assert m.status == "review"
+    # a real skill next to a phrase is still matched, the phrase is ignored
+    assert run(resume, R("Python", phrase)).status == "covered"

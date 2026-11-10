@@ -146,9 +146,15 @@ def _distinct_terms(terms: tuple[str, ...], idx: AliasIndex) -> list[str]:
     return out
 
 
+def skill_like(term: str) -> bool:
+    """Short name-like terms can be matched lexically; descriptive phrases cannot."""
+    return 0 < len(term.split()) <= 3 and "(" not in term and ")" not in term
+
+
 def match_requirement(
     req: Requirement, resume: Resume, idx: AliasIndex, today: date
 ) -> RequirementMatch:
+    req = replace(req, terms=tuple(t for t in req.terms if skill_like(t)))
     if not req.terms:
         if req.category == "experience" and req.years:
             total = _career_years(resume, today)

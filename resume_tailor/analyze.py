@@ -47,7 +47,9 @@ SYSTEM = """You extract structured facts from a job posting. Rules:
 - level: "must" for required/must/you have/X+ years; "nice" for preferred/bonus/plus.
 - category "skill" for technologies, tools, languages, methods; "experience" for general
   experience such as "5 years building software".
-- "terms": one entry per distinct technology/skill named in the requirement ("Python (Flask) and
+- "terms": ONLY names of technologies, tools, languages or standard methods (1-3 words, like
+  "Terraform", "AI tooling", "code review"); never descriptions or sentences. One entry per
+  distinct technology/skill named in the requirement ("Python (Flask) and
   Terraform" -> ["Python", "Flask", "Terraform"]). Do not add synonyms. Empty list when the
   requirement names no specific technology.
 - "alternatives": true only when the posting offers interchangeable options ("AWS, GCP or
