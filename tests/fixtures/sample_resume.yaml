@@ -56,3 +56,6 @@ certifications:
     name: AWS Solutions Architect Associate
     issuer: Amazon Web Services
     date: 2022-03
+aliases:
+  - [PostgreSQL, Pg, "Postgres DB"]
+  - related: [event-driven, pipelines]

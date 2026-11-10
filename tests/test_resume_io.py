@@ -71,3 +71,17 @@ def test_invalid_yaml_and_missing_file(tmp_path: Path) -> None:
         load_resume(f)
     with pytest.raises(ResumeError, match="cannot read"):
         load_resume(tmp_path / "missing.yaml")
+
+
+def test_aliases_parse_same_and_related() -> None:
+    r = load_resume(SAMPLE)
+    assert [(a.kind, a.terms) for a in r.aliases] == [
+        ("same", ("PostgreSQL", "Pg", "Postgres DB")),
+        ("related", ("event-driven", "pipelines")),
+    ]
+
+
+@pytest.mark.parametrize("bad", [["only-one"], [["a", "b"], "c"], [{"other": ["a", "b"]}], "x"])
+def test_bad_aliases(bad: object) -> None:
+    with pytest.raises(ResumeError, match="aliases"):
+        parse_resume({"contact": {"name": "X"}, "aliases": bad})
