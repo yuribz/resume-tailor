@@ -1,0 +1,23 @@
+# Copy to config.yaml (gitignored). Relative paths resolve against this file's folder.
+
+llm:
+  # light = qwen3:4b (CPU laptop), balanced = qwen3:8b, heavy = qwen3:14b (GPU desktop).
+  # Any llm.* key you set below overrides the profile's preset.
+  profile: heavy
+  base_url: http://localhost:11434
+  # model: qwen3:14b
+  # num_ctx: 8192
+  # timeout_seconds: 180
+  # temperature: 0.1
+  # keep_alive: 10m
+
+resume: resume/master.yaml      # structured master resume (see tests/fixtures/sample_resume.yaml)
+output_dir: output
+cache_dir: .cache
+
+tailor:
+  rephrase: false               # false = select/reorder bullets verbatim; true = allow verified rewording
+
+jobpoller:
+  # How `--job-id` reaches jobpoller. Read-only: only `jobpoller show <id> --json` is ever run.
+  command: [jobpoller]          # e.g. [jobpoller, --config, ../jobpoller/config.yaml]
