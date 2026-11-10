@@ -205,13 +205,16 @@ def match_requirement(
             )
         else:
             notes.append(f"estimate {est:.1f} yrs vs {req.years}+ required - check")
-    if status == "gap" and req.category == "experience" and req.years:
-        total = _career_years(resume, today)
+    if status == "gap" and req.category == "experience":
         status = "review"
-        notes.append(
-            f"no matching skill found; general experience about {total:.1f} yrs vs "
-            f"{req.years}+ required - check"
-        )
+        if req.years:
+            total = _career_years(resume, today)
+            notes.append(
+                f"no matching skill found; general experience about {total:.1f} yrs vs "
+                f"{req.years}+ required - check"
+            )
+        else:
+            notes.append("no matching skill found; descriptive experience - your judgment")
     aliased = dict.fromkeys(e.matched for e in evidence if e.alias)
     if aliased:
         notes.append("matched via alias: " + ", ".join(aliased))
