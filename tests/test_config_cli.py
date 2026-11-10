@@ -183,3 +183,49 @@ def test_match_command_end_to_end_and_cached(
     assert main(argv, client) == 0  # same posting + resume + model: served from cache
     assert len(calls) == 1
     assert "1 cached" in capsys.readouterr().out
+
+
+def multi_client(replies: dict[str, dict[str, object]]) -> httpx.Client:
+    """Fake Ollama that picks a reply by the first property name in the requested schema."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/chat"
+        body = json.loads(request.content)
+        key = next(iter(body["format"]["properties"]))
+        lines = [
+            json.dumps({"message": {"content": json.dumps(replies[key])}, "done": False}),
+            json.dumps({"message": {"content": ""}, "done": True}),
+        ]
+        return httpx.Response(200, content="\n".join(lines).encode())
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_tailor_command_select_only_with_letter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = setup(tmp_path, f"cache_dir: {tmp_path / 'cache'}\n")
+    posting = tmp_path / "job.txt"
+    posting.write_text("We need 3+ years of Python and Rust. US citizens only.", encoding="utf-8")
+    reqs = [
+        {"text": "Python", "quote": "3+ years of Python", "level": "must", "category": "skill",
+         "terms": ["Python"], "years": 3, "alternatives": False},
+        {"text": "Rust", "quote": "years of Python and Rust", "level": "must", "category": "skill",
+         "terms": ["Rust"], "years": 0, "alternatives": False},
+    ]  # fmt: skip
+    client = multi_client({
+        "seniority": {"seniority": "mid", "responsibilities": ["Build services"], "keywords": [],
+                      "requirements": reqs},
+        "paragraphs": {"paragraphs": [
+            "Acme's role needs Python. I built FastAPI microservices handling 2M requests per day "
+            "on PostgreSQL. I managed 10 engineers."]},
+    })  # fmt: skip
+    argv = ["tailor", "-c", str(cfg), "--file", str(posting), "--company", "Acme"]
+    assert main(argv, client) == 0
+    out = capsys.readouterr().out
+    assert "select-only" in out and "DEAL-BREAKER? We need" not in out
+    assert "DEAL-BREAKER?" in out and "US citizens only." in out
+    assert "JORDAN EXAMPLE" in out and "GAPS (not in your resume): Rust" in out
+    assert "--- COVER LETTER ---" in out and "2M requests per day" in out
+    assert "REMOVED: I managed 10 engineers." in out
+    assert "managed 10 engineers" not in out.split("REMOVED")[0]
