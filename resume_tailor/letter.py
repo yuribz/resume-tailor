@@ -111,30 +111,18 @@ def _fit(paragraphs: list[list[str]]) -> list[list[str]]:
     return paragraphs
 
 
-def write_letter(
-    posting: Posting,
-    analysis: Analysis,
-    tailored: TailoredResume,
-    ctx: Context,
-    llm: LLM,
-) -> LetterResult:
-    facts = pick_facts(tailored)
-    allowed = [posting.company, posting.title, tailored.contact.name]
-    problems: list[str] = []
-    body = ""
-    attempts = 0
-    for attempt in range(2):
-        attempts += 1
-        prompt = build_prompt(posting, analysis, facts, problems)
-        body = _draft(llm, prompt, f"letter {attempt + 1}")
-        problems = []
-        if word_count(body) > BODY_BUDGET:
-            problems.append(f"too long ({word_count(body)} words); keep it under {BODY_BUDGET}")
-        if found := find_cliches(body):
-            problems.append("remove these clichés: " + ", ".join(sorted(set(found))))
-        if not problems:
-            break
+MAX_ATTEMPTS = 3
 
+
+@dataclass(frozen=True)
+class _Attempt:
+    kept: list[list[str]]
+    removed: list[tuple[str, tuple[Finding, ...]]]
+    cliches: list[str]
+    problems: list[str]
+
+
+def _evaluate(body: str, facts: list[Bullet], ctx: Context, allowed: list[str]) -> _Attempt:
     removed: list[tuple[str, tuple[Finding, ...]]] = []
     kept: list[list[str]] = []
     for para in body.split("\n\n"):
@@ -146,14 +134,59 @@ def write_letter(
                 removed.append((sentence, tuple(verdict.blocks)))
         if sentences:
             kept.append(sentences)
-    kept = _fit(kept)
+    cliches = find_cliches(body)
+    problems: list[str] = []
+    if word_count(body) > BODY_BUDGET:
+        problems.append(f"too long ({word_count(body)} words); keep it under {BODY_BUDGET}")
+    if cliches:
+        problems.append("remove these clichés: " + ", ".join(sorted(set(cliches))))
+    if removed:
+        why = "; ".join(
+            f'"{sent[:80]}" ({", ".join(sorted({f.kind for f in fs}))})' for sent, fs in removed
+        )
+        problems.append(
+            "these sentences were deleted because they claim things the FACTS do not support. "
+            "Write about the candidate only with the FACTS, in their own words: " + why
+        )
+    return _Attempt(kept, removed, cliches, problems)
+
+
+def write_letter(
+    posting: Posting,
+    analysis: Analysis,
+    tailored: TailoredResume,
+    ctx: Context,
+    llm: LLM,
+) -> LetterResult:
+    """Draft, verify, and feed what the verifier rejected back to the model (up to 3 drafts).
+
+    The result is the draft with the fewest rejected sentences (ties: the longer one)."""
+    facts = pick_facts(tailored)
+    allowed = [posting.company, posting.title, tailored.contact.name]
+    problems: list[str] = []
+    drafts: list[_Attempt] = []
+    for attempt in range(MAX_ATTEMPTS):
+        prompt = build_prompt(posting, analysis, facts, problems)
+        body = _draft(llm, prompt, f"letter {attempt + 1}")
+        ev = _evaluate(body, facts, ctx, allowed)
+        drafts.append(ev)
+        problems = ev.problems
+        if not problems:
+            break
+
+    def quality(d: _Attempt) -> tuple[int, int]:
+        words = sum(word_count(x) for para in d.kept for x in para)
+        return (-len(d.removed) - len(d.cliches), words)
+
+    best = max(drafts, key=quality)
+    kept = _fit([list(p) for p in best.kept])
     final = "\n\n".join(" ".join(p) for p in kept)
+    full = assemble(final, tailored.contact.name)
     return LetterResult(
         body=final,
-        text=assemble(final, tailored.contact.name),
-        removed=tuple(removed),
+        text=full,
+        removed=tuple(best.removed),
         cliches=tuple(sorted(set(find_cliches(final)))),
-        words=word_count(assemble(final, tailored.contact.name)),
-        attempts=attempts,
+        words=word_count(full),
+        attempts=len(drafts),
     )
-
