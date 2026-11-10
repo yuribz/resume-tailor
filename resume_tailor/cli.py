@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from datetime import date
@@ -14,14 +15,14 @@ from . import doctor
 from .analyze import analyze
 from .cache import JsonCache
 from .config import PROFILES, Config, ConfigError, load_config
-from .letter import write_letter
 from .llm import LLMError, OllamaLLM, stderr_progress
 from .match import match_all, render_text, suggest_for_gaps
 from .models import Posting
+from .outputs import STATE, output_dir, up_to_date, write_outputs
+from .pipeline import Options, run_key, run_pipeline
+from .report import review_text
 from .resume_io import ResumeError, load_resume
 from .sources import SourceError, posting_from_file, posting_from_jobpoller, posting_from_url
-from .tailor import plain_text, tailor
-from .verify import build_context
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "config.example.yaml"
 
@@ -104,48 +105,48 @@ def _cmd_match(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> i
 
 
 def _cmd_tailor(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> int:
-    rephrase = args.rephrase or cfg.rephrase
+    opts = Options(
+        rephrase=args.rephrase or cfg.rephrase,
+        accepted=frozenset(x for x in (args.accept or "").split(",") if x),
+        letter=not args.no_letter,
+        suggest=args.suggest,
+    )
+    today = date.today()
     try:
         resume = load_resume(cfg.resume)
         posting = _load_posting(cfg, args, client)
+        key = run_key(cfg.resume, posting, cfg.llm, opts, today)
+        out = output_dir(cfg.output_dir, posting)
+        saved = None if args.force else up_to_date(out, key)
+        if saved:
+            print(f"up to date, reused: {out}  (use --force to regenerate)")
+            print("\n" + review_text(saved, str(out)))
+            return 0
         llm = OllamaLLM(cfg.llm, client, JsonCache(cfg.cache_dir / "llm"), stderr_progress)
-        print(f"{posting.title} @ {posting.company}  model {cfg.llm.model}  "
-              f"{'rephrase' if rephrase else 'select-only'}")  # fmt: skip
-        analysis = analyze(
-            posting.title, posting.company, posting.description, llm, cfg.llm.num_ctx
-        )
-        result = match_all(analysis, resume, date.today())
-        accepted = frozenset(x for x in (args.accept or "").split(",") if x)
-        tailored = tailor(resume, analysis, result, llm if rephrase else None, accepted)
-        letter = None
-        if not args.no_letter:
-            ctx = build_context(resume, [t for r in analysis.requirements for t in r.terms])
-            letter = write_letter(posting, analysis, tailored, ctx, llm)
-    except (ResumeError, SourceError, LLMError) as e:
+        mode = "rephrase" if opts.rephrase else "select-only"
+        print(f"{posting.title} @ {posting.company}  model {cfg.llm.model}  {mode}")
+        result = run_pipeline(posting, resume, llm, cfg.llm.num_ctx, opts, today)
+        out, _ = write_outputs(cfg.output_dir, result, resume, key, cfg.llm.model, opts)
+    except (ResumeError, SourceError, LLMError, OSError) as e:
         print(f"\nerror: {e}", file=sys.stderr)
         return 1
-    for d in analysis.deal_breakers:
-        print(f"DEAL-BREAKER? {d}")
-    print("\n" + plain_text(tailored))
-    for b in tailored.flagged():
-        print(f"\nFLAGGED {b.bullet_id} [{b.status}]: {b.proposal}")
-        for f in b.findings:
-            print(f"    {f.severity}: {f.kind} '{f.claim}' - {f.detail}")
-    gaps = [m.requirement.text for m in result.by_status("gap")]
-    if gaps:
-        print("\nGAPS (not in your resume): " + "; ".join(gaps))
-    if letter:
-        print("\n--- COVER LETTER ---\n" + letter.text)
-        print(f"\n({letter.words} words, {letter.attempts} attempt(s))")
-        for sentence, findings in letter.removed:
-            print(f"REMOVED: {sentence}")
-            for f in findings:
-                print(f"    {f.kind} '{f.claim}' - {f.detail}")
-        for c in letter.cliches:
-            print(f"STYLE: cliche remains: {c}")
+    state = json.loads((out / STATE).read_text(encoding="utf-8"))
+    print("\n" + review_text(state, str(out)))
     total = sum(c.seconds for c in llm.stats)
     cached = sum(1 for c in llm.stats if c.cached)
     print(f"\nllm: {len(llm.stats)} call(s), {cached} cached, {total:.1f}s")
+    return 0
+
+
+def _cmd_review(args: argparse.Namespace) -> int:
+    path = Path(args.dir) / STATE
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"error: cannot read {path}: {e}", file=sys.stderr)
+        print("is this a directory made by `resume-tailor tailor`?", file=sys.stderr)
+        return 1
+    print(review_text(state, str(args.dir)))
     return 0
 
 
@@ -181,6 +182,11 @@ def build_parser() -> argparse.ArgumentParser:
     tl.add_argument("--rephrase", action="store_true", help="allow verified rewording")
     tl.add_argument("--accept", help="comma-separated bullet ids whose blocked rewrite you accept")
     tl.add_argument("--no-letter", action="store_true", help="skip the cover letter")
+    tl.add_argument("--suggest", action="store_true", help="ask the model about gaps (advisory)")
+    tl.add_argument("--force", action="store_true", help="regenerate even if up to date")
+
+    rv = sub.add_parser("review", help="show flagged lines, gaps and deal-breakers")
+    rv.add_argument("dir", type=Path, help="an output directory made by `tailor`")
     return ap
 
 
@@ -191,6 +197,8 @@ def main(argv: Sequence[str] | None = None, client: httpx.Client | None = None) 
     try:
         if args.cmd == "init":
             return _cmd_init(args.config, args.profile, http)
+        if args.cmd == "review":
+            return _cmd_review(args)
         try:
             cfg = load_config(args.config)
         except ConfigError as e:
