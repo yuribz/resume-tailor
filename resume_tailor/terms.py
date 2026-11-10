@@ -11,7 +11,10 @@ from collections.abc import Iterable
 from functools import lru_cache
 
 # Terms that are ordinary words/letters: matched case-sensitively as written here.
-_AMBIGUOUS = {"go": "Go", "r": "R", "c": "C"}
+_AMBIGUOUS = {
+    "go": "Go", "r": "R", "c": "C", "rest": "REST", "ml": "ML", "js": "JS", "ts": "TS",
+    "node": "Node", "react": "React", "swift": "Swift", "spark": "Spark",
+}  # fmt: skip
 
 # Spelling variants of the same thing; the first entry is the canonical form.
 BUILTIN_SAME: tuple[tuple[str, ...], ...] = (
@@ -125,3 +128,18 @@ def build_index(resume_aliases: Iterable[tuple[str, tuple[str, ...]]] = ()) -> A
     for kind, terms in resume_aliases:
         (same if kind == "same" else related).append(terms)
     return AliasIndex(same, related)
+
+
+_IRREGULAR = {"led": "lead", "built": "build", "ran": "run", "wrote": "write", "written": "write",
+              "drove": "drive", "driven": "drive", "managed": "manag"}  # fmt: skip
+
+
+def stem(word: str) -> str:
+    """Crude suffix stripping for comparing word families. Never used to *claim* a match."""
+    w = word.lower()
+    w = _IRREGULAR.get(w, w)
+    for suffix in ("ing", "ed", "es", "s"):
+        if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+            w = w[: -len(suffix)]
+            break
+    return w[:-1] if w.endswith("e") and len(w) > 3 else w
