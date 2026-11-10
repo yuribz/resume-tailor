@@ -238,8 +238,22 @@ SUGGEST_SYSTEM = (
 )
 
 
+_IRREGULAR = {"led": "lead", "built": "build", "ran": "run", "wrote": "write", "managed": "manag"}
+
+
+def _stem(word: str) -> str:
+    """Crude suffix stripping: only for choosing candidate bullets, never for claiming a match."""
+    if word in _IRREGULAR:
+        return _IRREGULAR[word]
+    for suffix in ("ing", "ed", "es", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            return word[: -len(suffix)]
+    return word
+
+
 def _tokens(text: str) -> set[str]:
-    return {t for t in re.findall(r"[a-z][a-z0-9+#.-]{2,}", text.lower()) if t not in _STOP}
+    words = re.findall(r"[a-z][a-z0-9+#.-]{1,}", text.lower())
+    return {_stem(t) for t in words if t not in _STOP and len(t) >= 3}
 
 
 def shortlist(req: Requirement, resume: Resume, limit: int = 3) -> list[str]:
