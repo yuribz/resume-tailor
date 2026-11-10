@@ -78,6 +78,14 @@ class Certification:
 
 
 @dataclass(frozen=True)
+class AliasGroup:
+    """Terms that mean the same thing (`same`) or that merely overlap (`related`)."""
+
+    kind: str  # "same" | "related"
+    terms: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Resume:
     contact: Contact
     summary: str = ""
@@ -86,6 +94,7 @@ class Resume:
     education: tuple[Education, ...] = ()
     projects: tuple[Project, ...] = ()
     certifications: tuple[Certification, ...] = ()
+    aliases: tuple[AliasGroup, ...] = ()
     _bullets: dict[str, Bullet] = field(default_factory=dict, compare=False, repr=False)
 
     def bullet(self, bullet_id: str) -> Bullet | None:
@@ -148,6 +157,23 @@ def _bullets(raw: Any, path: str, seen: set[str], index: dict[str, Bullet]) -> t
         bullet = Bullet(bid, _str(m, "text", p, required=True), tags)
         index[bid] = bullet
         out.append(bullet)
+    return tuple(out)
+
+
+def _aliases(raw: Any) -> tuple[AliasGroup, ...]:
+    out = []
+    for i, item in enumerate(_list(raw, "aliases")):
+        p = f"aliases[{i}]"
+        if isinstance(item, list):
+            kind, terms = "same", item
+        elif isinstance(item, dict) and len(item) == 1 and next(iter(item)) in ("same", "related"):
+            kind, terms = next(iter(item)), next(iter(item.values()))
+        else:
+            raise ResumeError(f"{p}: expected a list of terms, or {{same|related: [terms]}}")
+        names = tuple(str(t).strip() for t in _list(terms, p))
+        if len(names) < 2 or not all(names):
+            raise ResumeError(f"{p}: needs at least two non-empty terms")
+        out.append(AliasGroup(kind, names))
     return tuple(out)
 
 
@@ -245,6 +271,7 @@ def parse_resume(raw: Any) -> Resume:
         education=tuple(education),
         projects=tuple(projects),
         certifications=tuple(certs),
+        aliases=_aliases(root.get("aliases")),
         _bullets=index,
     )
 
