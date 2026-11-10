@@ -44,7 +44,9 @@ def _cmd_init(config_path: Path, profile: str | None, client: httpx.Client) -> i
 
 def _load_posting(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> Posting:
     if args.job_id is not None:
-        return posting_from_jobpoller(args.job_id, cfg.jobpoller_command)
+        return posting_from_jobpoller(
+            args.job_id, cfg.jobpoller_command, cfg.jobpoller_config
+        )
     if args.url:
         return posting_from_url(args.url, client)
     return posting_from_file(Path(args.file), args.company or "", args.title or "")

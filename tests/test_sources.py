@@ -113,7 +113,7 @@ def test_ashby_picks_job_from_board() -> None:
     c = client({"https://api.ashbyhq.com/posting-api/job-board/ramp": fixture("ashby_board.json")})
     p = posting_from_url(f"https://jobs.ashbyhq.com/ramp/{jid}", c)
     assert p.source == "ashby" and p.title == board["jobs"][1]["title"]
-    assert p.description.startswith(board["jobs"][1]["descriptionPlain"][:30])
+    assert p.description.startswith(board["jobs"][1]["descriptionPlain"].strip()[:30])
 
 
 def test_missing_job_gives_actionable_error() -> None:
@@ -181,15 +181,17 @@ def test_posting_from_jobpoller_runs_show_and_reports_failures() -> None:
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, json.dumps(SHOW), "")
 
-    p = posting_from_jobpoller(7, ("jobpoller", "--config", "c.yaml"), ok)
+    p = posting_from_jobpoller(7, ("jobpoller",), Path("c.yaml"), ok)
     assert p.ref == "7"
-    assert calls == [["jobpoller", "--config", "c.yaml", "show", "7", "--json"]]
+    # --config must follow the subcommand: it is a per-subcommand option in jobpoller
+    assert calls == [["jobpoller", "show", "7", "--json", "--config", "c.yaml"]]
 
     def bad(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, 1, "", "error: no job with id 9")
+        return subprocess.CompletedProcess(cmd, 1, "", "error: no job with id 9\n")
 
-    with pytest.raises(SourceError, match="no job with id 9"):
+    with pytest.raises(SourceError) as exc:
         posting_from_jobpoller(9, runner=bad)
+    assert str(exc.value) == "no job with id 9"
 
     def missing(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
         raise FileNotFoundError("jobpoller")

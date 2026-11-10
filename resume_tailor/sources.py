@@ -120,7 +120,7 @@ def _obj(v: object, what: str) -> dict[str, object]:
 
 
 def _s(v: object) -> str:
-    return v if isinstance(v, str) else ""
+    return v.strip() if isinstance(v, str) else ""
 
 
 def _greenhouse(client: httpx.Client, ref: AtsRef) -> Posting:
@@ -259,13 +259,20 @@ def parse_show_json(raw: str) -> Posting:
 
 
 def posting_from_jobpoller(
-    job_id: int, command: Sequence[str] = ("jobpoller",), runner: Runner = _run
+    job_id: int,
+    command: Sequence[str] = ("jobpoller",),
+    config: Path | None = None,
+    runner: Runner = _run,
 ) -> Posting:
+    # jobpoller's --config is a per-subcommand option, so it goes after `show`.
     cmd = [*command, "show", str(job_id), "--json"]
+    if config is not None:
+        cmd += ["--config", str(config)]
     try:
         proc = runner(cmd)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise SourceError(f"could not run {' '.join(cmd)}: {e}") from e
     if proc.returncode != 0:
-        raise SourceError(proc.stderr.strip() or f"{' '.join(cmd)} exited {proc.returncode}")
+        msg = proc.stderr.strip().removeprefix("error:").strip()
+        raise SourceError(msg or f"{' '.join(cmd)} exited {proc.returncode}")
     return parse_show_json(proc.stdout)
