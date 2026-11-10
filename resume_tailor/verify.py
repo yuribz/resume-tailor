@@ -479,7 +479,7 @@ def split_sentences(text: str) -> list[str]:
     return [p for p in out if p]
 
 
-LETTER_NOVELTY_LIMIT = 0.5
+LETTER_NOVELTY_LIMIT = NOVELTY_LIMIT  # a letter is held to the same bar as a resume line
 _EXPERIENCE_CLAIM = re.compile(
     r"\b(my (experience|background|work|expertise|skills?|track)|i (have|had|ve|did|do)\b|"
     r"i've|experience (in|with|of)|skilled|expert|i (built|led|wrote|designed|developed|"

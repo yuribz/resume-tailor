@@ -39,8 +39,10 @@ SYSTEM = f"""You write a short cover letter BODY for a job application. Rules:
 - At most {BODY_BUDGET} words in total, in 2 or 3 short paragraphs. First person, plain and direct.
 - Use ONLY the facts listed under FACTS. Never invent experience, numbers, technologies, titles
   or employers. Do not mention any technology that is not in FACTS.
-- Be specific to the company and role: refer to the company by name and to what the role does,
-  using the RESPONSIBILITIES in general words (do not name technologies from them).
+- Be specific to the company and role: refer to the company by name and to what the role does.
+  RESPONSIBILITIES are background for your understanding only. Never copy them, and never
+  write "I would <duty>" or "I will <duty>". Say in your own plain words why the FACTS suit the
+  role; do not name technologies or figures that appear only in RESPONSIBILITIES.
 - Connect at most three of the facts to the role. Quote numbers exactly as given.
 - Describe each fact in almost the same words as in FACTS. Do not add adjectives or
   generalizations ("scalable", "complex", "efficient", "teams" for "a team", "systems").
@@ -81,7 +83,8 @@ def build_prompt(
     fact_lines = "\n".join(f"- {b.text}" for b in facts)
     prompt = (
         f"Company: {posting.company}\nRole: {posting.title}\n\n"
-        f"RESPONSIBILITIES:\n{resp}\n\nFACTS (the only things you may claim):\n{fact_lines}"
+        f"RESPONSIBILITIES (background only, do not copy):\n{resp}\n\n"
+        f"FACTS (the only things you may claim):\n{fact_lines}"
     )
     if problems:
         prompt += "\n\nYour previous attempt had these problems; fix them:\n" + "\n".join(
