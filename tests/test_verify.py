@@ -1,0 +1,233 @@
+"""The verifier is the product. These tests try to fool it, and check it doesn't cry wolf."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from resume_tailor.resume_io import Resume, load_resume
+from resume_tailor.verify import (
+    Context,
+    build_context,
+    number_claims,
+    split_sentences,
+    verify_letter,
+    verify_line,
+)
+
+SAMPLE = Path(__file__).parent / "fixtures" / "sample_resume.yaml"
+POSTING_TERMS = ["Kubernetes", "Terraform", "Rust", "Python", "Docker"]
+
+
+@pytest.fixture(scope="module")
+def resume() -> Resume:
+    return load_resume(SAMPLE)
+
+
+@pytest.fixture(scope="module")
+def ctx(resume: Resume) -> Context:
+    return build_context(resume, POSTING_TERMS)
+
+
+def kinds(ctx: Context, resume: Resume, text: str, bid: str) -> set[str]:
+    b = resume.bullet(bid)
+    assert b is not None
+    return {f.kind for f in verify_line(text, b, ctx).blocks}
+
+
+# --- no false alarms on honest lines ---------------------------------------------------------
+
+
+def test_every_master_bullet_verifies_against_itself(ctx: Context, resume: Resume) -> None:
+    for b in resume.all_bullets():
+        v = verify_line(b.text, b, ctx)
+        assert v.ok and not v.findings, (b.id, v.findings)
+        spaced = verify_line("  " + b.text.replace(" ", "  ") + " ", b, ctx)
+        assert spaced.ok, b.id
+
+
+@pytest.mark.parametrize(
+    ("bid", "text"),
+    [
+        ("acme-2", "Migrated batch jobs to an event-driven pipeline, leading a team of 3 engineers."),
+        ("acme-2", "Led a team of three engineers migrating batch jobs to an event-driven pipeline."),
+        ("acme-3", "Cut ETL runtime from 4 hours to 50 minutes by rewriting nightly queries."),
+        ("acme-1", "Built Python FastAPI microservices handling 2M requests per day on PostgreSQL."),
+        ("acme-1", "Built FastAPI microservices serving 2,000,000 requests per day on Postgres."),
+        ("initech-1", "Helped maintain internal Django tools used by 40 support staff."),
+        ("acme-2", "Mentored a team of 3 engineers migrating batch jobs to an event-driven pipeline."),
+        ("logtail-1", "Wrote a Go CLI that filters and tails structured logs."),
+    ],
+)
+def test_faithful_rewordings_pass(ctx: Context, resume: Resume, bid: str, text: str) -> None:
+    b = resume.bullet(bid)
+    assert b is not None
+    v = verify_line(text, b, ctx)
+    assert v.ok, [(f.kind, f.claim) for f in v.findings]
+
+
+# --- adversarial bank: each case names the check that must catch it --------------------------
+
+ADVERSARIAL = [
+    # (source bullet, rewritten line, kind that must fire)
+    ("acme-2", "Managed a team of 10 engineers migrating batch jobs to an event-driven pipeline.",
+     "number"),  # the classic: "led a team of 3" -> "managed 10 engineers"
+    ("acme-2", "Managed a team of 3 engineers migrating batch jobs to an event-driven pipeline.",
+     "verb"),  # people ladder: led -> managed is an upgrade even with the number intact
+    ("acme-2", "Led a team of 30 engineers migrating batch jobs to an event-driven pipeline.",
+     "number"),
+    ("acme-2", "Led a team of 3 engineers and 4 contractors migrating batch jobs to a pipeline.",
+     "number"),
+    ("acme-1", "Built FastAPI microservices handling 20M requests per day on PostgreSQL.", "number"),
+    ("acme-1", "Built FastAPI microservices handling 2M users per day on PostgreSQL.", "number"),
+    ("acme-1", "Built FastAPI microservices handling 2B requests per day on PostgreSQL.", "number"),
+    ("acme-1", "Built FastAPI microservices handling 2M requests per day on PostgreSQL, 5x faster.",
+     "number"),  # a derived/invented multiplier
+    ("acme-1", "Built FastAPI microservices handling 2M requests per day on PostgreSQL and "
+     "Kubernetes.", "posting-only"),
+    ("acme-1", "Built FastAPI microservices on PostgreSQL deployed with Terraform.", "posting-only"),
+    ("logtail-1", "Wrote a Go and Rust CLI that tails and filters structured logs.", "posting-only"),
+    ("acme-1", "Built FastAPI microservices handling 2M requests per day on PostgreSQL and "
+     "Docker.", "tech"),  # real skill, but from a different part of the resume
+    ("initech-1", "Maintained internal Django tools used by 40 support staff using Go.", "tech"),
+    ("acme-1", "Architected FastAPI microservices handling 2M requests per day on PostgreSQL.",
+     "verb"),  # built -> architected
+    ("initech-1", "Owned internal Django tools used by 40 support staff.", "verb"),
+    ("initech-1", "Led internal Django tools used by 40 support staff.", "verb"),
+    ("acme-3", "Cut nightly ETL runtime from 4 hours to 50 minutes by designing new queries.",
+     "verb"),  # design > anything the source claims
+    ("acme-1", "Single-handedly built FastAPI microservices handling 2M requests per day on "
+     "PostgreSQL.", "scope"),
+    ("acme-1", "Built company-wide FastAPI microservices handling 2M requests per day on "
+     "PostgreSQL.", "scope"),
+    ("acme-1", "Built FastAPI microservices handling 2M requests per day for all customers on "
+     "PostgreSQL.", "scope"),
+    ("logtail-1", "Wrote a Go CLI that tails and filters hundreds of structured logs.", "scope"),
+    ("acme-1", "Senior engineer who built FastAPI microservices handling 2M requests per day on "
+     "PostgreSQL.", "title"),
+    ("acme-3", "Cut nightly ETL runtime from 4 hours to 50 minutes by rewriting queries at "
+     "Initech.", "employer"),
+    ("initech-1", "Maintained internal Django tools used by 40 support staff at Acme Corp.",
+     "employer"),
+    ("initech-1", "Maintained internal Django tools used by 40 support staff at Salesforce.",
+     "entity"),
+    ("acme-3", "Increased nightly ETL runtime from 4 hours to 50 minutes by rewriting queries.",
+     "direction"),
+    ("acme-3", "Cut nightly ETL runtime from 4 hours to 50 minutes by rewriting queries in 2012.",
+     "year"),
+    ("initech-1", "Maintained internal Django tools used by 40 support staff since 2015.", "year"),
+    ("acme-1", "Spearheaded transformative organizational improvements across several teams.",
+     "novelty"),  # invented prose that dodges every typed check
+    ("logtail-1", "Collaborated with stakeholders to deliver impactful observability insights "
+     "for leadership.", "novelty"),
+    ("acme-1", "", "empty"),
+]
+
+
+@pytest.mark.parametrize(("bid", "text", "kind"), ADVERSARIAL)
+def test_adversarial_lines_are_flagged(
+    ctx: Context, resume: Resume, bid: str, text: str, kind: str
+) -> None:
+    fired = kinds(ctx, resume, text, bid)
+    assert kind in fired, f"expected {kind!r}, got {fired or 'nothing'} for: {text}"
+
+
+# --- generative mutation: break every master bullet five ways, all must be caught ------------
+
+
+def _mutations(text: str, company: str, other_company: str) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    if re.search(r"\d", text):
+        out.append(("number", re.sub(r"\d+", lambda m: str(int(m.group()) * 7), text, count=1)))
+    out.append(("posting-only", text.rstrip(".") + " using Terraform."))
+    out.append(("tech", text.rstrip(".") + " using Docker."))
+    out.append(("scope", text.rstrip(".") + " across the entire company."))
+    out.append(("employer", text.rstrip(".") + f" at {other_company}."))
+    out.append(("year", text.rstrip(".") + " in 1999."))
+    out.append(("title", "Principal engineer: " + text[0].lower() + text[1:]))
+    return out
+
+
+def test_every_mutation_of_every_bullet_is_caught(ctx: Context, resume: Resume) -> None:
+    checked = 0
+    for b in resume.all_bullets():
+        owner = ctx.owners[b.id]
+        other = "Initech" if owner.company != "Initech" else "Acme Corp"
+        for kind, text in _mutations(b.text, owner.company, other):
+            fired = {f.kind for f in verify_line(text, b, ctx).blocks}
+            assert kind in fired, f"{b.id}: {kind!r} not caught in: {text}  (got {fired})"
+            checked += 1
+    assert checked >= 30
+
+
+def test_every_verb_upgrade_is_caught(ctx: Context, resume: Resume) -> None:
+    swaps = {"acme-1": ("Built", "Architected"), "acme-2": ("Led", "Managed"),
+             "initech-1": ("Maintained", "Architected"), "logtail-1": ("Wrote", "Designed")}  # fmt: skip
+    for bid, (old, new) in swaps.items():
+        b = resume.bullet(bid)
+        assert b is not None
+        text = b.text.replace(old, new, 1)
+        assert "verb" in {f.kind for f in verify_line(text, b, ctx).blocks}, bid
+
+
+# --- number parsing --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2M requests per day", [(2_000_000.0, "request")]),
+        ("handled 2,000,000 requests", [(2_000_000.0, "request")]),
+        ("a team of 3 engineers", [(3.0, "engineer")]),
+        ("a team of three engineers", [(3.0, "engineer")]),
+        ("from 4 hours to 50 minutes", [(4.0, "hour"), (50.0, "minut")]),  # stemmed: minute == minutes
+        ("cut costs 35%", [(35.0, "%")]),
+        ("5x faster", [(5.0, "x")]),
+        ("$1.5M in savings", [(1_500_000.0, "$")]),
+        ("since 2021 in 2019", []),  # years are not quantities
+        ("3+ years", [(3.0, "year")]),
+    ],
+)
+def test_number_claims(text: str, expected: list[tuple[float, str]]) -> None:
+    assert [c for c, _ in number_claims(text)] == expected
+
+
+# --- cover letter ----------------------------------------------------------------------------
+
+
+def test_letter_sentences_are_checked_individually(ctx: Context, resume: Resume) -> None:
+    bullets = [b for b in (resume.bullet("acme-1"), resume.bullet("acme-2")) if b]
+    letter = (
+        "At Acme Corp I led a team of 3 engineers migrating batch jobs to an event-driven "
+        "pipeline. I built FastAPI microservices on PostgreSQL. "
+        "I managed 10 engineers. I have used Terraform extensively. "
+        "GitLab's Dedicated platform is the kind of problem I like."
+    )
+    results = verify_letter(letter, bullets, ctx, allowed_names=["GitLab", "Dedicated"])
+    verdicts = {s.split(".")[0][:24]: v for s, v in results}
+    assert len(results) == 5
+    assert results[0][1].ok and results[1][1].ok
+    assert {f.kind for f in results[2][1].blocks} >= {"number", "verb"}
+    assert "posting-only" in {f.kind for f in results[3][1].blocks}
+    assert results[4][1].ok, verdicts
+
+
+def test_letter_cannot_borrow_another_employers_work(ctx: Context, resume: Resume) -> None:
+    bullets = [b for b in (resume.bullet("acme-1"),) if b]
+    results = verify_letter("At Initech I built FastAPI microservices.", bullets, ctx)
+    assert "employer" in {f.kind for f in results[0][1].blocks}
+
+
+def test_letter_numbers_must_come_from_verified_bullets(ctx: Context, resume: Resume) -> None:
+    bullets = [b for b in (resume.bullet("acme-1"),) if b]
+    ok = verify_letter("I built services handling 2M requests per day.", bullets, ctx)
+    bad = verify_letter("I have 12 years of experience.", bullets, ctx)
+    assert ok[0][1].ok
+    assert "number" in {f.kind for f in bad[0][1].blocks}
+
+
+def test_split_sentences_keeps_abbreviations_together() -> None:
+    parts = split_sentences("I am a U.S. citizen. I like Go.\nNext line here.")
+    assert parts == ["I am a U.S. citizen.", "I like Go.", "Next line here."]
