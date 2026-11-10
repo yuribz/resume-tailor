@@ -1,6 +1,6 @@
 # resume-tailor
 
-A local CLI companion to [jobpoller](https://github.com/yuribz/jobpoller). Give it one job posting
+A local CLI companion to jobpoller. Give it one job posting
 and your master resume; it prepares a tailored resume and cover letter **for you to review and
 submit by hand**, using a local model through Ollama.
 
