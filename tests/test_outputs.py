@@ -11,12 +11,13 @@ from typing import Any
 import httpx
 import pytest
 
+from resume_tailor import pipeline as pipeline_mod
 from resume_tailor.cli import main
 from resume_tailor.config import LLMConfig
 from resume_tailor.match import match_all
 from resume_tailor.models import Analysis, Posting, Requirement
 from resume_tailor.outputs import output_dir, slug, up_to_date, write_outputs
-from resume_tailor.pipeline import Options, Result, run_key, run_pipeline
+from resume_tailor.pipeline import Options, Result, code_fingerprint, run_key, run_pipeline
 from resume_tailor.render import (
     latin1_safe,
     letter_markdown,
@@ -245,3 +246,14 @@ def test_match_results_feed_tailor_consistently(resume: Resume) -> None:
                                              ("Python",)),))  # fmt: skip
     t = tailor(resume, a, match_all(a, resume, TODAY))
     assert t.roles[0].bullets[0].bullet_id == "acme-1"
+
+
+def test_changed_code_invalidates_saved_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = tmp_path / "m.yaml"
+    f.write_text(SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+    before = run_key(f, POSTING, LLMConfig(), Options(), TODAY)
+    assert code_fingerprint() == code_fingerprint() and len(code_fingerprint()) == 12
+    monkeypatch.setattr(pipeline_mod, "code_fingerprint", lambda: "a-different-version")
+    assert run_key(f, POSTING, LLMConfig(), Options(), TODAY) != before

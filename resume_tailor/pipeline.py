@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -47,6 +48,18 @@ def prompts_fingerprint() -> str:
     )[:12]  # fmt: skip
 
 
+_CODE = ("analyze", "letter", "match", "outputs", "pipeline", "render", "tailor", "terms", "verify")
+
+
+def code_fingerprint() -> str:
+    """Hash of the modules that decide the output, so changed logic never reuses stale files."""
+    here = Path(__file__).parent
+    h = hashlib.sha256()
+    for name in _CODE:
+        h.update((here / f"{name}.py").read_bytes())
+    return h.hexdigest()[:12]
+
+
 def run_key(resume_path: Path, posting: Posting, llm: LLMConfig, opts: Options, today: date) -> str:
     """Identity of one run: same resume + posting + model + options + prompts -> same outputs.
 
@@ -54,7 +67,7 @@ def run_key(resume_path: Path, posting: Posting, llm: LLMConfig, opts: Options, 
     return key_of(
         resume_path.read_bytes().hex(), posting.content_hash(), llm.model, llm.num_ctx,
         llm.temperature, opts.rephrase, sorted(opts.accepted), opts.letter, opts.suggest,
-        prompts_fingerprint(), f"{today.year}-{today.month}",
+        prompts_fingerprint(), code_fingerprint(), f"{today.year}-{today.month}",
     )  # fmt: skip
 
 

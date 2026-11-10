@@ -150,8 +150,8 @@ def latin1_safe(text: str) -> str:
 class _Doc(FPDF):
     def __init__(self) -> None:
         super().__init__(format="Letter", unit="pt")
-        self.set_margins(54, 54, 54)
-        self.set_auto_page_break(True, 54)
+        self.set_margins(46, 44, 46)
+        self.set_auto_page_break(True, 44)
         self.unicode_font = next((f for f in _UNICODE_FONTS if Path(f).exists()), "")
         if self.unicode_font:
             self.add_font("U", "", self.unicode_font)
@@ -168,9 +168,9 @@ class _Doc(FPDF):
         else:
             self.set_font("Helvetica", "B" if bold else "", size)
 
-    def para(self, text: str, size: float = 10.5, bold: bool = False, gap: float = 3) -> None:
+    def para(self, text: str, size: float = 10, bold: bool = False, gap: float = 2) -> None:
         self.face(bold, size)
-        self.multi_cell(0, size * 1.35, self.txt(text), new_x="LMARGIN", new_y="NEXT")
+        self.multi_cell(0, size * 1.28, self.txt(text), new_x="LMARGIN", new_y="NEXT")
         self.ln(gap)
 
 
@@ -188,8 +188,8 @@ def resume_pdf(t: TailoredResume, compress: bool = True) -> bytes:
     pdf.para(_contact_line(t), 9.5, gap=8)
 
     def heading(name: str) -> None:
-        pdf.ln(4)
-        pdf.para(name.upper(), 11, True, 2)
+        pdf.ln(3)
+        pdf.para(name.upper(), 10.5, True, 1)
 
     if t.summary:
         heading("Summary")
@@ -201,15 +201,15 @@ def resume_pdf(t: TailoredResume, compress: bool = True) -> bytes:
     heading("Experience")
     for r in t.roles:
         e = r.entry
-        pdf.para(f"{e.role}, {e.company}", 10.5, True, 0)
+        pdf.para(f"{e.role}, {e.company}", 10, True, 0)
         pdf.para(" | ".join(x for x in (e.location, _dates(e.start, e.end)) if x), 9.5, gap=2)
         for b in r.bullets:
             pdf.para(f"- {b.text}", gap=1)
-        pdf.ln(4)
+        pdf.ln(3)
     if t.projects:
         heading("Projects")
         for p in t.projects:
-            pdf.para(p.name + (f" ({p.link})" if p.link else ""), 10.5, True, 0)
+            pdf.para(p.name + (f" ({p.link})" if p.link else ""), 10, True, 0)
             for b in p.bullets:
                 pdf.para(f"- {b.text}", gap=1)
     if t.education:
