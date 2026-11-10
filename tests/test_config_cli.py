@@ -223,9 +223,16 @@ def test_tailor_command_select_only_with_letter(
     argv = ["tailor", "-c", str(cfg), "--file", str(posting), "--company", "Acme"]
     assert main(argv, client) == 0
     out = capsys.readouterr().out
-    assert "select-only" in out and "DEAL-BREAKER? We need" not in out
-    assert "DEAL-BREAKER?" in out and "US citizens only." in out
-    assert "JORDAN EXAMPLE" in out and "GAPS (not in your resume): Rust" in out
-    assert "--- COVER LETTER ---" in out and "2M requests per day" in out
-    assert "REMOVED: I managed 10 engineers." in out
-    assert "managed 10 engineers" not in out.split("REMOVED")[0]
+    assert "select-only" in out
+    assert "DEAL-BREAKERS?" in out and "US citizens only." in out
+    assert "GAPS (1)" in out and "Rust" in out
+    assert "removed: I managed 10 engineers." in out
+    d = next((tmp_path / "output").iterdir())
+    assert sorted(f.name for f in d.iterdir()) == [
+        "cover_letter.md", "cover_letter.pdf", "match.md", "resume.md", "resume.pdf", "state.json",
+    ]
+    assert "managed 10 engineers" not in (d / "cover_letter.md").read_text(encoding="utf-8")
+    assert "# Jordan Example" in (d / "resume.md").read_text(encoding="utf-8")
+    assert (d / "resume.pdf").read_bytes().startswith(b"%PDF")
+    assert main(["review", str(d)], client) == 0
+    assert "GAPS (1)" in capsys.readouterr().out
