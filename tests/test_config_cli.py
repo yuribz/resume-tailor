@@ -52,6 +52,12 @@ def test_bad_config(text: str, msg: str, tmp_path: Path) -> None:
         cfg_from(text, tmp_path)
 
 
+def test_jobpoller_config_path(tmp_path: Path) -> None:
+    c = cfg_from("jobpoller: {config: ../jp/config.yaml}", tmp_path)
+    assert c.jobpoller_config == (tmp_path / "../jp/config.yaml").resolve()
+    assert cfg_from("{}", tmp_path).jobpoller_config is None
+
+
 def test_missing_config_points_to_init(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="init"):
         load_config(tmp_path / "nope.yaml")

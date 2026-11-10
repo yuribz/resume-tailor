@@ -20,4 +20,5 @@ tailor:
 
 jobpoller:
   # How `--job-id` reaches jobpoller. Read-only: only `jobpoller show <id> --json` is ever run.
-  command: [jobpoller]          # e.g. [jobpoller, --config, ../jobpoller/config.yaml]
+  command: [jobpoller]
+  # config: ../jobpoller/config.yaml   # passed as `jobpoller show <id> --json --config ...`

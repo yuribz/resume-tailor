@@ -41,6 +41,7 @@ class Config:
     cache_dir: Path
     rephrase: bool = False
     jobpoller_command: tuple[str, ...] = field(default=("jobpoller",))
+    jobpoller_config: Path | None = None
 
 
 def _resolve(base: Path, value: object) -> Path:
@@ -95,6 +96,7 @@ def parse_config(raw: object, path: Path) -> Config:
         cache_dir=_resolve(base, raw.get("cache_dir", ".cache")),
         rephrase=bool(tailor.get("rephrase", False)),
         jobpoller_command=tuple(command),
+        jobpoller_config=_resolve(base, jp["config"]) if jp.get("config") else None,
     )
 
 
