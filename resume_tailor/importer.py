@@ -50,7 +50,7 @@ SCHEMA: dict[str, Any] = {
             "name": {"type": "string"}, "issuer": {"type": "string"}, "date": {"type": "string"}},
             "required": ["name"]}},
     },
-    "required": ["name", "skills", "experience"],
+    "required": ["name", "skills", "experience", "education", "projects", "certifications"],
 }  # fmt: skip
 
 SYSTEM = """You convert a resume's text into structured data. Rules:
@@ -155,10 +155,33 @@ def drop_empty(draft: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_SECTION_WORDS = {
+    "education": r"education|academic",
+    "projects": r"projects?",
+    "certifications": r"certifications?|licenses?",
+    "experience": r"experience|employment|work history",
+    "skills": r"skills|technologies|technical",
+}
+
+
+def missing_sections(draft: dict[str, Any], source: str) -> list[str]:
+    """Sections the source has a heading for but the draft has no entries for.
+
+    A model that drops a whole section leaves nothing to mark CHECK, so look for it by heading."""
+    out = []
+    for key, words in _SECTION_WORDS.items():
+        heading = re.compile(rf"^\s*(#+\s*|\*\*)\s*({words})\b", re.I | re.M)
+        if heading.search(source) and not draft.get(key):
+            out.append(key)
+    return out
+
+
 def build_yaml(draft: dict[str, Any], source: str) -> tuple[str, list[str]]:
     """Render the draft as commented YAML. Returns (text, list of things marked CHECK)."""
     draft = drop_empty(draft)
     checks: list[str] = []
+    gone = missing_sections(draft, source)
+    checks += [f"section missing from the draft: {k}" for k in gone]
     used: set[str] = set()
     vocab = _vocab(draft)
     over = contact_from_text(source)
@@ -171,7 +194,10 @@ def build_yaml(draft: dict[str, Any], source: str) -> tuple[str, list[str]]:
         return f"{indent}{key}: {_q(value)}{mark}"
 
     name = str(draft.get("name", "")).strip()
-    lines = [HEADER.rstrip(), "", "contact:", field("name", name, "  ")]
+    lines = [HEADER.rstrip()]
+    for k in gone:
+        lines.append(f"# WARNING: your text has a {k.upper()} section but nothing was extracted")
+    lines += ["", "contact:", field("name", name, "  ")]
     lines.append(field("location", str(draft.get("location", "")).strip(), "  "))
     lines.append(f"  email: {_q(over['email'] or str(draft.get('email', '')).strip())}")
     lines.append(f"  phone: {_q(over['phone'] or str(draft.get('phone', '')).strip())}")
