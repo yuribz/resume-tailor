@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -77,14 +78,45 @@ def _norm(text: str) -> str:
     return re.sub(r"\W+", " ", text).strip().casefold()
 
 
-def _key(m: RequirementMatch) -> str:
-    """Align requirements across models: same posting quote AND same skill terms.
+def _terms(m: RequirementMatch) -> str:
+    return ",".join(sorted(_norm(t) for t in m.requirement.terms))
 
-    The quote alone is not enough: one sentence ("Python and Rust") yields several requirements.
-    Requirements without terms fall back to their wording."""
-    r = m.requirement
-    what = ",".join(sorted(_norm(t) for t in r.terms)) or _norm(r.text)
-    return f"{_norm(r.quote)}|{what}"
+
+def pair_requirements(
+    a: Sequence[RequirementMatch], b: Sequence[RequirementMatch]
+) -> tuple[list[tuple[RequirementMatch, RequirementMatch]], list[RequirementMatch],
+           list[RequirementMatch]]:
+    """Match requirements across two models by the posting quote they cite.
+
+    A quote that yields exactly one requirement on each side pairs directly, even if the models
+    chose different skill terms. A quote shared by several requirements ("Python and Rust")
+    pairs them by terms, falling back to wording."""
+    def group(ms: Sequence[RequirementMatch]) -> dict[str, list[RequirementMatch]]:
+        out: dict[str, list[RequirementMatch]] = {}
+        for m in ms:
+            out.setdefault(_norm(m.requirement.quote), []).append(m)
+        return out
+
+    ga, gb = group(a), group(b)
+    pairs: list[tuple[RequirementMatch, RequirementMatch]] = []
+    only_a: list[RequirementMatch] = []
+    only_b: list[RequirementMatch] = []
+    for q in dict.fromkeys([*ga, *gb]):
+        la, lb = ga.get(q, []), gb.get(q, [])
+        if len(la) == 1 and len(lb) == 1:
+            pairs.append((la[0], lb[0]))
+            continue
+        left = list(lb)
+        for m in la:
+            key = _terms(m) or _norm(m.requirement.text)
+            hit = next((x for x in left if (_terms(x) or _norm(x.requirement.text)) == key), None)
+            if hit:
+                left.remove(hit)
+                pairs.append((m, hit))
+            else:
+                only_a.append(m)
+        only_b += left
+    return pairs, only_a, only_b
 
 
 def _selected(run: ModelRun) -> dict[str, set[str]]:
@@ -117,16 +149,17 @@ def render_comparison(runs: list[ModelRun]) -> str:
     base = runs[0]
     for other in runs[1:]:
         out += ["", f"DIFFERENCES: {base.model} vs {other.model}"]
-        a = {_key(m): m for m in base.result.match.matches}
-        b = {_key(m): m for m in other.result.match.matches}
-        for k in a.keys() - b.keys():
-            out.append(f"  only {base.model} found: {a[k].requirement.text}")
-        for k in b.keys() - a.keys():
-            out.append(f"  only {other.model} found: {b[k].requirement.text}")
-        for k in a.keys() & b.keys():
-            if a[k].status != b[k].status:
-                out.append(f"  status differs for '{a[k].requirement.text}': "
-                           f"{a[k].status} vs {b[k].status}")  # fmt: skip
+        pairs, only_a, only_b = pair_requirements(base.result.match.matches,
+                                                  other.result.match.matches)  # fmt: skip
+        out += [f"  only {base.model} found: {m.requirement.text}" for m in only_a]
+        out += [f"  only {other.model} found: {m.requirement.text}" for m in only_b]
+        for x, y in pairs:
+            label = x.requirement.text[:70]
+            if x.status != y.status:
+                out.append(f"  status differs for '{label}': {x.status} vs {y.status}")
+            elif _terms(x) != _terms(y):
+                out.append(f"  skill terms differ for '{label}': "
+                           f"[{_terms(x)}] vs [{_terms(y)}]")  # fmt: skip
         sa, sb = _selected(base), _selected(other)
         for eid in sa:
             if sa[eid] != sb.get(eid, set()):
