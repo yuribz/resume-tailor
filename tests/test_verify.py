@@ -178,20 +178,22 @@ def test_every_verb_upgrade_is_caught(ctx: Context, resume: Resume) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("2M requests per day", [(2_000_000.0, "request")]),
-        ("handled 2,000,000 requests", [(2_000_000.0, "request")]),
-        ("a team of 3 engineers", [(3.0, "engineer")]),
-        ("a team of three engineers", [(3.0, "engineer")]),
-        ("from 4 hours to 50 minutes", [(4.0, "hour"), (50.0, "minut")]),  # stemmed: minute == minutes
-        ("cut costs 35%", [(35.0, "%")]),
-        ("5x faster", [(5.0, "x")]),
-        ("$1.5M in savings", [(1_500_000.0, "$")]),
+        ("2M requests per day", [(2_000_000.0, {"request"})]),
+        ("handled 2,000,000 requests", [(2_000_000.0, {"request"})]),
+        ("a team of 3 engineers", [(3.0, {"engineer"})]),
+        ("a team of three engineers", [(3.0, {"engineer"})]),
+        ("from 4 hours to 50 minutes", [(4.0, {"hour"}), (50.0, {"minut"})]),
+        ("cut costs 35%", [(35.0, {"%"})]),
+        ("5x faster", [(5.0, {"x"})]),
+        ("$1.5M in savings", [(1_500_000.0, {"$"})]),
         ("since 2021 in 2019", []),  # years are not quantities
-        ("3+ years", [(3.0, "year")]),
+        ("3+ years", [(3.0, {"year"})]),
+        ("40 support staff", [(40.0, {"support", "staff"})]),  # either word may be the unit
     ],
 )
-def test_number_claims(text: str, expected: list[tuple[float, str]]) -> None:
-    assert [c for c, _ in number_claims(text)] == expected
+def test_number_claims(text: str, expected: list[tuple[float, set[str]]]) -> None:
+    got = [(v, set(u)) for (v, u), _ in number_claims(text)]
+    assert got == expected
 
 
 # --- cover letter ----------------------------------------------------------------------------
@@ -246,3 +248,34 @@ def test_letter_cannot_fuse_facts_across_unrelated_bullets(ctx: Context, resume:
         "I built FastAPI microservices on PostgreSQL and maintained Django tools for 40 support "
         "staff.", bullets, ctx)  # fmt: skip
     assert r[0][1].ok, [(f.kind, f.claim) for f in r[0][1].blocks]
+
+
+def test_multiword_units_are_not_a_false_alarm(ctx: Context, resume: Resume) -> None:
+    b = resume.bullet("initech-1")
+    assert b is not None
+    assert verify_line("Maintained internal Django tools used by 40 staff.", b, ctx).ok
+    assert "number" in {
+        f.kind for f in verify_line("Maintained internal Django tools used by 40 engineers.", b,
+                                    ctx).blocks}  # fmt: skip
+
+
+def test_letter_experience_claims_must_stay_close_to_the_bullets(
+    ctx: Context, resume: Resume
+) -> None:
+    bullets = [b for b in (resume.bullet("acme-1"), resume.bullet("acme-2")) if b]
+    names = ["Hooli", "Security Engineer"]
+    bad = [
+        "I am eager to contribute by leveraging my experience in building scalable infrastructure.",
+        "I have led teams in migrating complex systems to more efficient architectures.",
+        "My background includes designing secure, high-throughput platforms.",
+    ]
+    for sentence in bad:
+        (_, v), = verify_letter(sentence, bullets, ctx, names)
+        assert not v.ok, sentence
+    (_, v), = verify_letter("I led a team of 3 engineers migrating batch jobs to a pipeline.",
+                            bullets, ctx, names)  # fmt: skip
+    assert v.ok, [(f.kind, f.claim) for f in v.blocks]
+    # sentences that claim no experience are not held to the bullets
+    (_, v), = verify_letter("Hooli's cloud security role is the kind of problem I like.", bullets,
+                            ctx, names)  # fmt: skip
+    assert v.ok, [(f.kind, f.claim) for f in v.blocks]

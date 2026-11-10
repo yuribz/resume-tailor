@@ -24,7 +24,7 @@ CLICHES = (
     r"i am writing to", r"i'm writing to", r"passionate", r"excited to apply", r"team player",
     r"hard[- ]working", r"\bdynamic\b", r"go-getter", r"results[- ]driven", r"think outside",
     r"proven track record", r"synerg", r"perfect fit", r"unique opportunity", r"self-starter",
-    r"detail[- ]oriented", r"in today's", r"fast-paced", r"\bleverage\b", r"thrilled",
+    r"detail[- ]oriented", r"in today's", r"fast-paced", r"leverag", r"thrilled",
     r"dream job", r"ideal candidate", r"extensive experience", r"wealth of experience",
     r"highly motivated", r"strong communication skills",
 )  # fmt: skip
@@ -42,6 +42,9 @@ SYSTEM = f"""You write a short cover letter BODY for a job application. Rules:
 - Be specific to the company and role: refer to the company by name and to what the role does,
   using the RESPONSIBILITIES in general words (do not name technologies from them).
 - Connect at most three of the facts to the role. Quote numbers exactly as given.
+- Describe each fact in almost the same words as in FACTS. Do not add adjectives or
+  generalizations ("scalable", "complex", "efficient", "teams" for "a team", "systems").
+- Never write "my experience in ..." about something not in FACTS.
 - No salutation, no sign-off, no clichés (no "passionate", "excited to apply", "team player",
   "proven track record", "fast-paced", "leverage", "I am writing to").
 - Respond with JSON only."""

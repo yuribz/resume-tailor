@@ -101,7 +101,7 @@ def test_lever_stitches_lists_into_description() -> None:
     jid = data["id"]
     c = client({f"https://api.lever.co/v0/postings/soylent/{jid}": fixture("lever_job.json")})
     p = posting_from_url(f"https://jobs.lever.co/soylent/{jid}/apply", c)
-    assert p.source == "lever" and p.company == "soylent"
+    assert p.source == "lever" and p.company == "Soylent"
     first_list = data["lists"][0]["text"]
     assert first_list in p.description
     assert "<li>" not in p.description
