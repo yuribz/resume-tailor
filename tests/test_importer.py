@@ -11,6 +11,7 @@ from resume_tailor.importer import (
     contact_from_text,
     import_resume,
     in_source,
+    missing_sections,
     normalize_date,
     slug,
     validation_problem,
@@ -199,3 +200,14 @@ def test_verbatim_model_dates_are_normalized_by_code() -> None:
     r = parse_resume(yaml.safe_load(text))
     assert (r.experience[0].start, r.experience[0].end) == ("2021-06", "present")
     assert (r.education[0].start, r.education[0].end) == ("2015-08", "2019-05")
+
+
+def test_a_dropped_section_is_warned_about() -> None:
+    d = {k: v for k, v in DRAFT.items() if k != "education"}
+    assert missing_sections(drop := d, SOURCE) == ["education"]
+    text, checks = build_yaml(drop, SOURCE)
+    assert "# WARNING: your text has a EDUCATION section but nothing was extracted" in text
+    assert any("education" in c for c in checks)
+    assert missing_sections(DRAFT, SOURCE) == []  # nothing missing when it was extracted
+    assert missing_sections({}, "no headings here") == []
+    assert missing_sections({}, "**Projects**\n- x") == ["projects"]  # bold headings count too
