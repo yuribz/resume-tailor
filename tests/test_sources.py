@@ -198,3 +198,8 @@ def test_posting_from_jobpoller_runs_show_and_reports_failures() -> None:
 
     with pytest.raises(SourceError, match="could not run"):
         posting_from_jobpoller(1, runner=missing)
+
+
+def test_jobpoller_slug_company_is_shown_as_a_name() -> None:
+    assert parse_show_json(json.dumps({**SHOW, "company": "supabase"})).company == "Supabase"
+    assert parse_show_json(json.dumps({**SHOW, "company": "iRobot"})).company == "iRobot"

@@ -1,5 +1,163 @@
 # resume-tailor
 
-Local CLI companion to jobpoller: prepares a tailored resume and cover letter for one job posting,
-for you to review and submit by hand. Uses a local Ollama model; nothing leaves the machine.
-Work in progress.
+A local CLI companion to [jobpoller](https://github.com/yuribz/jobpoller). Give it one job posting
+and your master resume; it prepares a tailored resume and cover letter **for you to review and
+submit by hand**, using a local model through Ollama.
+
+It never submits anything, never logs in anywhere, and never sends your resume off the machine.
+
+## The rule everything else serves
+
+**Nothing in the output may be something your master resume doesn't say.** The model can select,
+order and (opt-in) reword. It cannot add an employer, title, date, degree, skill, number or
+technology. A skill the posting wants and you lack is reported as a gap.
+
+That is enforced by plain code, not by asking a model. See [How it stays truthful](#how-it-stays-truthful).
+
+## Setup
+
+```sh
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
+ollama pull qwen3:14b            # the heavy profile; see Profiles below
+cp config.example.yaml config.yaml
+.venv/bin/resume-tailor init     # checklist: config, master resume, Ollama, model, jobpoller
+```
+
+Requires Python 3.10+, Ollama on `http://localhost:11434`, and (optional) `pdftotext` to inspect PDFs.
+Dependencies: `httpx`, `PyYAML`, `fpdf2` (PDF without a system binary).
+
+## Quick start
+
+```sh
+resume-tailor import my-resume.md          # drafts resume/master.draft.yaml for you to correct
+# edit the draft, then: mv resume/master.draft.yaml resume/master.yaml
+resume-tailor tailor --url https://jobs.lever.co/acme/1234     # or --job-id 14, or --file job.txt
+resume-tailor review output/acme-backend-engineer-1234
+```
+
+`tailor` writes `output/<company>-<title>-<id>/`:
+
+| File | What it is |
+|---|---|
+| `resume.md`, `resume.pdf` | Tailored resume. Single column, plain headings, no tables or icons. |
+| `cover_letter.md`, `cover_letter.pdf` | Under 250 words. Every sentence checked. |
+| `match.md` | Requirements vs your evidence, gaps, deal-breakers, flagged and removed lines. |
+| `state.json` | What `review` reads. |
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `init [--profile light\|balanced\|heavy]` | Setup checklist with the exact command to fix each failure. |
+| `import FILE [--out PATH] [--force]` | Draft the master YAML from text. A draft you must review; never overwrites your master. |
+| `tailor (--job-id N \| --url URL \| --file F)` | Run the pipeline. Options: `--rephrase`, `--accept IDS`, `--suggest`, `--no-letter`, `--force`. |
+| `review DIR` | Gaps, deal-breakers, flagged lines and removed letter sentences. |
+| `compare --models a,b[,c] (source)` | Same job through several models: selection, flags, speed. |
+| `match (source) [--suggest]` | Analyze + match only; prints the requirement table. |
+| `posting (source)` | Print the normalized posting (no model). |
+
+Sources: `--job-id N` runs `jobpoller show N --json` (read-only; its database is never opened),
+`--url` fetches the public Greenhouse / Lever / Ashby endpoint, `--file` reads pasted text
+(`--company`, `--title` to label it).
+
+## Master resume
+
+Structured YAML, not prose, so the model selects facts instead of rewriting a blob.
+See [`tests/fixtures/sample_resume.yaml`](tests/fixtures/sample_resume.yaml) (a fictional person).
+
+```yaml
+contact: {name: ..., location: ..., email: ..., phone: ..., links: [...]}
+summary: ...
+skills:
+  - {group: Languages, items: [Python, SQL, Go]}
+experience:
+  - id: acme                    # ids are unique across the whole file
+    role: Software Engineer
+    company: Acme Corp
+    start: 2021-06              # YYYY or YYYY-MM
+    end: present
+    bullets:
+      - id: acme-1              # stable: tailored lines keep this as source_bullet_id
+        text: Built FastAPI microservices handling 2M requests per day on PostgreSQL.
+        tags: [python, fastapi, postgresql]
+education: [...]   projects: [...]   certifications: [...]
+aliases:                        # optional: your own vocabulary
+  - [PostgreSQL, Pg]                       # same thing: counts as covered
+  - related: [event-driven, pipelines]     # overlapping: counts as partial only
+```
+
+## Pipeline
+
+```
+input -> analyze -> match -> tailor -> verify -> letter -> output
+         (LLM)      (code)   (code)     (code)    (LLM + code)
+```
+
+1. **Analyze** (LLM, JSON-schema output). Requirements, each with a verbatim quote from the posting.
+   A requirement whose quote isn't in the posting is dropped and listed. Clearance, citizenship and
+   sponsorship limits are found by regex, independent of the model.
+2. **Match** (code). Terms are looked up in your skills, tags and bullet text with word-boundary
+   matching (`Java` never matches `JavaScript`, `Go` is not the word "go"). Covered / partial / gap /
+   your call. Multi-skill requirements need all skills unless the posting itself offers options.
+   Years of experience are estimated from dated roles and flagged "check". The model may *suggest*
+   links for gaps; suggestions never change a status.
+3. **Tailor** (code, optional LLM). Picks and orders bullets by verified evidence. Select-only by
+   default: wording stays yours. `--rephrase` lets the model reword, and every rewrite is verified.
+4. **Verify** (code). See below.
+5. **Letter**. Fixed opening and closing sentences name the role and company; the model's sentences
+   in between are verified one by one. Rejected sentences are fed back to the model for up to two
+   more drafts, and the best draft is kept.
+
+## How it stays truthful
+
+The verifier compares each generated line to the **one** master bullet it claims to come from. No
+model is asked whether a line is true. It checks:
+
+- **Numbers and units** (`3 engineers` → `10 engineers`, `2M requests` → `2M users`, invented `5x`).
+- **Technologies and names**, separating *only in the posting* from *in another bullet*.
+- **Employers, schools, titles, years** (a bullet can't move to a different job).
+- **Ownership verbs** on two ladders that may only stay level or go down:
+  technical `assisted < built < designed`, people `mentored < led < managed`.
+- **Scope inflators** (`entire`, `company-wide`, `dozens`), **direction** (`reduced` vs `increased`).
+- **Novelty**: more than 35% new content words flags the line, which catches invented prose that
+  avoids every typed check. Letter sentences that claim experience are held to the same bar.
+
+A blocked rewrite never reaches the resume: your original bullet stays and the rewrite is shown in
+`review`. `--accept bullet-id` overrides that explicitly.
+
+**Known limits:** a paraphrase that reuses only source words but shifts meaning, and verbs not on a
+ladder, are not caught. That is why rewording is opt-in and `review` shows original and rewrite
+side by side. Read the output before you submit it.
+
+## Profiles
+
+`llm.profile` mirrors jobpoller's. Any explicit `llm.*` key overrides the preset.
+
+| Profile | Model | Window | Measured here (RX 7900 GRE) |
+|---|---|---|---|
+| `light` | qwen3:4b | 4096 | ~100 tokens/s; reads seniority less reliably |
+| `balanced` | qwen3:8b | 6144 | ~50 tokens/s |
+| `heavy` | qwen3:14b | 8192 | ~43 tokens/s; a full `tailor` run is 25–35 s |
+
+CPU-only speed (the laptop) has **not** been measured. Runs are cached per model call and per
+result, so an interrupted run resumes and an unchanged rerun does nothing. Use `compare` to measure
+on your hardware before choosing.
+
+## Idempotency
+
+`tailor` reuses `output/<dir>` when the resume file, posting text, model, window, temperature,
+options, prompts, **source code** and the current month are unchanged. Use `--force` to rebuild.
+
+## Development
+
+```sh
+.venv/bin/ruff check . && .venv/bin/mypy --strict resume_tailor && .venv/bin/pytest
+```
+
+Tests are offline: HTTP is mocked with `httpx.MockTransport` and the model is faked. Nothing in
+the repo is personal: `resume/`, `output/`, `config.yaml`, caches and generated files are
+gitignored. The verifier's tests include an adversarial bank, a generated mutation of every sample
+bullet, and a deliberately malicious fake model. Before trusting a change to a check, delete the
+check and confirm a test fails.
+
+Manual verification against real services: [`docs/SMOKE_TEST.md`](docs/SMOKE_TEST.md).
