@@ -50,7 +50,8 @@ def _cmd_init(config_path: Path, profile: str | None, client: httpx.Client) -> i
     if failed:
         print(f"\n{len(failed)} required check(s) failed; fix them and rerun `resume-tailor init`.")
         return 1
-    print("\nReady. Next: resume-tailor posting --url <apply link>   (then `tailor`, coming soon)")
+    print("\nReady. Next: resume-tailor tailor --url <apply link>")
+    print("(or --job-id N from jobpoller, or --file posting.txt)")
     return 0
 
 

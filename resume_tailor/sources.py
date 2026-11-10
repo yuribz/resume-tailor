@@ -253,7 +253,7 @@ def parse_show_json(raw: str) -> Posting:
             "use --url or --file"
         )
     return Posting(
-        company=_s(d.get("company")),
+        company=_display(_s(d.get("company"))),
         title=_s(d.get("title")),
         description=desc,
         url=_s(d.get("url")),
