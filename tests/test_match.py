@@ -234,3 +234,9 @@ def test_render_shows_terms_and_combinator(resume: Resume) -> None:
     a = Analysis("mid", (), (), (R("Python", "Flask"), R("Rust", "Go", alt=True)))
     out = render_text(match_all(a, resume, TODAY), resume)
     assert "terms: Python + Flask" in out and "terms: Rust | Go" in out
+
+
+def test_shortlist_survives_inflection(resume: Resume) -> None:
+    # "leading ... teams" must reach the bullet "Led a team of 3 engineers"
+    r = R(text="Experience leading distributed and remote teams", category="experience")
+    assert shortlist(r, resume)[0] == "acme-2"
