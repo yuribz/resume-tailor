@@ -162,3 +162,16 @@ def test_invented_employer_role_or_degree_is_marked_check() -> None:
     assert any("degree: Ph.D. Physics" in c for c in checks)
     assert not any("school: State University" in c for c in checks)  # real, so unmarked
     assert marked, "the CHECK comments must be on the lines themselves"
+
+
+def test_blank_placeholder_entries_are_dropped() -> None:
+    padded = {**DRAFT,
+              "certifications": [{"name": "", "issuer": "", "date": ""}],
+              "projects": [{"name": "", "link": "", "bullets": []}],
+              "education": [*DRAFT["education"], {"school": "", "degree": ""}],
+              "skills": [*DRAFT["skills"], {"group": "Other", "items": []}]}  # fmt: skip
+    text, _ = build_yaml(padded, SOURCE)
+    r = parse_resume(yaml.safe_load(text))
+    assert r.certifications == () and r.projects == () and len(r.education) == 1
+    assert [g.group for g in r.skills] == ["Languages", "Infrastructure"]
+    assert validation_problem(text) == ""
