@@ -117,8 +117,23 @@ def _tags(text: str, vocab: list[str]) -> list[str]:
     return list(dict.fromkeys(t.lower() for t in vocab if contains(text, t)))
 
 
+_REQUIRED = {"skills": ("items",), "experience": ("company", "role"), "education": ("school",),
+             "projects": ("name",), "certifications": ("name",)}  # fmt: skip
+
+
+def drop_empty(draft: dict[str, Any]) -> dict[str, Any]:
+    """Models pad lists with blank placeholder entries; an entry with no identifying text goes."""
+    out = dict(draft)
+    for section, keys in _REQUIRED.items():
+        rows = draft.get(section)
+        if isinstance(rows, list):
+            out[section] = [r for r in rows if isinstance(r, dict) and any(r.get(k) for k in keys)]
+    return out
+
+
 def build_yaml(draft: dict[str, Any], source: str) -> tuple[str, list[str]]:
     """Render the draft as commented YAML. Returns (text, list of things marked CHECK)."""
+    draft = drop_empty(draft)
     checks: list[str] = []
     used: set[str] = set()
     vocab = _vocab(draft)
