@@ -112,7 +112,7 @@ def test_ashby_picks_job_from_board() -> None:
     jid = board["jobs"][1]["id"]
     c = client({"https://api.ashbyhq.com/posting-api/job-board/ramp": fixture("ashby_board.json")})
     p = posting_from_url(f"https://jobs.ashbyhq.com/ramp/{jid}", c)
-    assert p.source == "ashby" and p.title == board["jobs"][1]["title"]
+    assert p.source == "ashby" and p.title == board["jobs"][1]["title"].strip()
     assert p.description.startswith(board["jobs"][1]["descriptionPlain"].strip()[:30])
 
 
