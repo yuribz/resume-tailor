@@ -135,3 +135,51 @@ def test_posting_error_is_clean(tmp_path: Path, capsys: pytest.CaptureFixture[st
     argv = ["posting", "-c", str(cfg), "--url", "https://linkedin.com/jobs/1"]
     assert main(argv, ollama([])) == 1
     assert "--file" in capsys.readouterr().err
+
+
+def chat_client(reply: dict[str, object]) -> tuple[httpx.Client, list[int]]:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/chat"  # nothing but local Ollama
+        calls.append(1)
+        lines = [
+            json.dumps({"message": {"content": json.dumps(reply)}, "done": False}),
+            json.dumps({"message": {"content": ""}, "done": True}),
+        ]
+        return httpx.Response(200, content="\n".join(lines).encode())
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), calls
+
+
+def test_match_command_end_to_end_and_cached(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = setup(tmp_path, f"cache_dir: {tmp_path / 'cache'}\n")
+    posting = tmp_path / "job.txt"
+    posting.write_text(
+        "Requirements:\n- 3+ years of Python\n- Experience with Rust\nUS citizens only.\n",
+        encoding="utf-8",
+    )
+    reply = {
+        "seniority": "mid", "responsibilities": [], "keywords": [],
+        "requirements": [
+            {"text": "Python", "quote": "3+ years of Python", "level": "must",
+             "category": "skill", "terms": ["Python"], "years": 3},
+            {"text": "Rust", "quote": "Experience with Rust", "level": "must",
+             "category": "skill", "terms": ["Rust"], "years": 0},
+            {"text": "Kubernetes", "quote": "Experience with Kubernetes", "level": "must",
+             "category": "skill", "terms": ["Kubernetes"], "years": 0},
+        ],
+    }  # fmt: skip
+    client, calls = chat_client(reply)
+    argv = ["match", "-c", str(cfg), "--file", str(posting), "--company", "Acme"]
+    assert main(argv, client) == 0
+    out = capsys.readouterr().out
+    assert "[COVERED] r1" in out and "[GAP    ] r2" in out
+    assert "dropped (quote not in posting): Kubernetes" in out
+    assert "DEAL-BREAKER? US citizens only." in out
+    assert len(calls) == 1
+    assert main(argv, client) == 0  # same posting + resume + model: served from cache
+    assert len(calls) == 1
+    assert "1 cached" in capsys.readouterr().out

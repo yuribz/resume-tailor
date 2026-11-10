@@ -85,7 +85,7 @@ def description_budget(num_ctx: int) -> int:
 _DEAL_BREAKERS = (
     r"\b(top secret|ts\s*/\s*sci|secret clearance|security clearance|active clearance|"
     r"clearance (is )?required|polygraph)\b",
-    r"\b(u\.?s\.? citizen(ship)?|citizenship (is )?required|united states citizen|"
+    r"\b(u\.?s\.? citizens?(hip)?|citizenship (is )?required|united states citizens?|"
     r"u\.?s\.? persons?|green card)\b",
     r"\b(no|not|unable to|cannot|can't|do not|does not|will not)\b[^.\n]{0,40}\bsponsor(ship)?\b",
     r"\bsponsorship (is )?not (available|offered|provided)\b",
