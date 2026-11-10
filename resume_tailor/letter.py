@@ -18,7 +18,7 @@ from .tailor import TailoredResume
 from .verify import Context, Finding, verify_letter
 
 MAX_WORDS = 250
-BODY_BUDGET = 225  # leaves room for salutation and sign-off inside the 250 total
+BODY_BUDGET = 200  # leaves room for the fixed opening, closing and sign-off inside 250
 
 CLICHES = (
     r"i am writing to", r"i'm writing to", r"passionate", r"excited to apply", r"team player",
@@ -39,7 +39,8 @@ SYSTEM = f"""You write a short cover letter BODY for a job application. Rules:
 - At most {BODY_BUDGET} words in total, in 2 or 3 short paragraphs. First person, plain and direct.
 - Use ONLY the facts listed under FACTS. Never invent experience, numbers, technologies, titles
   or employers. Do not mention any technology that is not in FACTS.
-- Be specific to the company and role: refer to the company by name and to what the role does.
+- The letter already opens with "I am applying for the <role> at <company>" and closes with an
+  invitation to talk: do not write either. Relate the FACTS to what the role does.
   RESPONSIBILITIES are background for your understanding only. Never copy them, and never
   write "I would <duty>" or "I will <duty>". Say in your own plain words why the FACTS suit the
   role; do not name technologies or figures that appear only in RESPONSIBILITIES.
@@ -101,8 +102,17 @@ def _draft(llm: LLM, prompt: str, label: str) -> str:
     return "\n\n".join(" ".join(p.split()) for p in paras if isinstance(p, str) and p.strip())
 
 
-def assemble(body: str, name: str) -> str:
-    return f"Dear Hiring Team,\n\n{body}\n\nSincerely,\n{name}"
+def opening(posting: Posting) -> str:
+    """Fixed, claim-free sentence that makes the letter specific to this company and role."""
+    return f"I am applying for the {posting.title} role at {posting.company}."
+
+
+CLOSING = "I would welcome the chance to discuss the role."
+
+
+def assemble(body: str, name: str, intro: str = "", closing: str = "") -> str:
+    parts = ["Dear Hiring Team,", intro, body, closing, f"Sincerely,\n{name}"]
+    return "\n\n".join(p for p in parts if p)
 
 
 def _fit(paragraphs: list[list[str]]) -> list[list[str]]:
@@ -163,7 +173,8 @@ def write_letter(
 ) -> LetterResult:
     """Draft, verify, and feed what the verifier rejected back to the model (up to 3 drafts).
 
-    The result is the draft with the fewest rejected sentences (ties: the longer one)."""
+    The opening and closing are fixed text, so every letter names the role and company without
+    any model claim. The result is the draft with the fewest rejected sentences (ties: longer)."""
     facts = pick_facts(tailored)
     allowed = [posting.company, posting.title, tailored.contact.name]
     problems: list[str] = []
@@ -184,7 +195,7 @@ def write_letter(
     best = max(drafts, key=quality)
     kept = _fit([list(p) for p in best.kept])
     final = "\n\n".join(" ".join(p) for p in kept)
-    full = assemble(final, tailored.contact.name)
+    full = assemble(final, tailored.contact.name, opening(posting), CLOSING)
     return LetterResult(
         body=final,
         text=full,
