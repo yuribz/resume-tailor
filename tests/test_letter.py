@@ -70,7 +70,8 @@ def test_clean_letter_passes_untouched(resume: Resume, setup: tuple[Analysis, Ta
     r = write(resume, setup, ScriptedLLM(GOOD))
     assert not r.removed and not r.cliches and r.attempts == 1
     assert "2M requests per day" in r.body and "Globex" in r.body
-    assert r.text.startswith("Dear Hiring Team,") and r.text.endswith("Jordan Example")
+    assert r.text.startswith("Dear Hiring Team,\n\nI am applying for the Backend Engineer role at Globex.")
+    assert r.text.endswith("I would welcome the chance to discuss the role.\n\nSincerely,\nJordan Example")
     assert r.words < 250
 
 
@@ -128,6 +129,9 @@ def test_find_cliches_and_assemble() -> None:
     ]  # fmt: skip
     assert find_cliches("I built a parser.") == []
     assert assemble("Body.", "Ann") == "Dear Hiring Team,\n\nBody.\n\nSincerely,\nAnn"
+    assert assemble("B.", "Ann", "Hi.", "Bye.") == (
+        "Dear Hiring Team,\n\nHi.\n\nB.\n\nBye.\n\nSincerely,\nAnn"
+    )
 
 
 def test_tech_unknown_to_resume_and_posting_is_still_removed(
