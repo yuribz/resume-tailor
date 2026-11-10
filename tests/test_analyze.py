@@ -73,6 +73,9 @@ def test_defensive_coercion_and_dedup() -> None:
         "Sponsorship is not available for this role.",
         "This role is subject to ITAR.",
         "US persons only.",
+        "US citizens only.",
+        "Only U.S. citizens will be considered.",
+        "Open to United States citizens and green card holders.",
     ],
 )
 def test_deal_breakers_detected(text: str) -> None:

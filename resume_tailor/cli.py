@@ -5,13 +5,19 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 import httpx
 
 from . import doctor
+from .analyze import analyze
+from .cache import JsonCache
 from .config import PROFILES, Config, ConfigError, load_config
+from .llm import LLMError, OllamaLLM, stderr_progress
+from .match import match_all, render_text, suggest_for_gaps
 from .models import Posting
+from .resume_io import ResumeError, load_resume
 from .sources import SourceError, posting_from_file, posting_from_jobpoller, posting_from_url
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "config.example.yaml"
@@ -66,6 +72,43 @@ def _cmd_posting(cfg: Config, args: argparse.Namespace, client: httpx.Client) ->
     return 0
 
 
+def _cmd_match(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> int:
+    try:
+        resume = load_resume(cfg.resume)
+        posting = _load_posting(cfg, args, client)
+        llm = OllamaLLM(cfg.llm, client, JsonCache(cfg.cache_dir / "llm"), stderr_progress)
+        print(f"{posting.title} @ {posting.company}  [{posting.source}]  model {cfg.llm.model}")
+        analysis = analyze(
+            posting.title, posting.company, posting.description, llm, cfg.llm.num_ctx
+        )
+        result = match_all(analysis, resume, date.today())
+        if args.suggest:
+            result = suggest_for_gaps(result, resume, llm)
+    except (ResumeError, SourceError, LLMError) as e:
+        print(f"\nerror: {e}", file=sys.stderr)
+        return 1
+    print(f"seniority: {analysis.seniority}")
+    for d in analysis.deal_breakers:
+        print(f"DEAL-BREAKER? {d}")
+    for t in analysis.dropped:
+        print(f"dropped (quote not in posting): {t}")
+    print()
+    print(render_text(result, resume))
+    total = sum(c.seconds for c in llm.stats)
+    cached = sum(1 for c in llm.stats if c.cached)
+    print(f"\nllm: {len(llm.stats)} call(s), {cached} cached, {total:.1f}s")
+    return 0
+
+
+def _add_source_args(p: argparse.ArgumentParser) -> None:
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--job-id", type=int, help="jobpoller id (uses `jobpoller show --json`)")
+    src.add_argument("--url", help="Greenhouse/Lever/Ashby posting or apply link")
+    src.add_argument("--file", help="posting saved as a text file")
+    p.add_argument("--company", help="with --file")
+    p.add_argument("--title", help="with --file")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="resume-tailor", description=__doc__)
     common = argparse.ArgumentParser(add_help=False)
@@ -78,12 +121,11 @@ def build_parser() -> argparse.ArgumentParser:
     post = sub.add_parser(
         "posting", parents=[common], help="fetch and print a normalized posting (no LLM)"
     )
-    src = post.add_mutually_exclusive_group(required=True)
-    src.add_argument("--job-id", type=int, help="jobpoller id (uses `jobpoller show --json`)")
-    src.add_argument("--url", help="Greenhouse/Lever/Ashby posting or apply link")
-    src.add_argument("--file", help="posting saved as a text file")
-    post.add_argument("--company", help="with --file")
-    post.add_argument("--title", help="with --file")
+    _add_source_args(post)
+
+    mt = sub.add_parser("match", parents=[common], help="analyze a posting and match your resume")
+    _add_source_args(mt)
+    mt.add_argument("--suggest", action="store_true", help="ask the LLM about gaps (advisory)")
     return ap
 
 
@@ -101,6 +143,8 @@ def main(argv: Sequence[str] | None = None, client: httpx.Client | None = None) 
             return 1
         if args.cmd == "posting":
             return _cmd_posting(cfg, args, http)
+        if args.cmd == "match":
+            return _cmd_match(cfg, args, http)
         return 2
     finally:
         if own:
