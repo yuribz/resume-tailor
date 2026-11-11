@@ -109,6 +109,15 @@ def opening(posting: Posting) -> str:
 
 CLOSING = "I would welcome the chance to discuss the role."
 
+_BOILERPLATE = re.compile(
+    r"^\s*(i am applying (for|to)\b|i(?: would|'d) welcome the chance|i look forward to)", re.I
+)
+
+
+def is_boilerplate(sentence: str) -> bool:
+    """The fixed opening/closing already say this; a model repeat is redundant, not false."""
+    return bool(_BOILERPLATE.search(sentence))
+
 
 def assemble(body: str, name: str, intro: str = "", closing: str = "") -> str:
     parts = ["Dear Hiring Team,", intro, body, closing, f"Sincerely,\n{name}"]
@@ -141,6 +150,8 @@ def _evaluate(body: str, facts: list[Bullet], ctx: Context, allowed: list[str]) 
     for para in body.split("\n\n"):
         sentences: list[str] = []
         for sentence, verdict in verify_letter(para, facts, ctx, allowed):
+            if is_boilerplate(sentence):
+                continue
             if verdict.ok:
                 sentences.append(sentence)
             else:
