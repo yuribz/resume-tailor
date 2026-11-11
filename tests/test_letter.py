@@ -161,3 +161,19 @@ def test_best_draft_is_kept_even_if_a_later_one_is_worse(
     r = write(resume, setup, llm)
     assert r.attempts == 3
     assert len(r.removed) == 1 and "2M requests per day" in r.body  # the first draft, not the last
+
+
+def test_model_repeating_the_fixed_opening_or_closing_is_dropped(
+    resume: Resume, setup: tuple[Analysis, TailoredResume]
+) -> None:
+    echoed = [
+        "I am applying for the Backend Engineer role at Globex. At Acme Corp I built FastAPI "
+        "microservices handling 2M requests per day on PostgreSQL.",
+        "I would welcome the chance to discuss the role.",
+    ]
+    r = write(resume, setup, ScriptedLLM(echoed))
+    assert "applying" not in r.body and "welcome" not in r.body
+    assert "2M requests per day" in r.body
+    assert r.text.count("I am applying for") == 1
+    assert r.text.count("I would welcome the chance") == 1
+    assert not r.removed  # redundant, not untrue: not reported as a rejected claim
