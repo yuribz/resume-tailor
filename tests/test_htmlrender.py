@@ -127,3 +127,11 @@ def test_config_reads_template_keys(tmp_path: Path) -> None:
     cfg = parse_config({"tailor": {"template": "modern", "template_dir": "tpl"}}, tmp_path / "c.yaml")
     assert cfg.template == "modern" and cfg.template_dir == (tmp_path / "tpl").resolve()
     assert parse_config({}, tmp_path / "c.yaml").template == ""
+
+
+def test_static_page_is_rejected_as_a_template(tmp_path: Path) -> None:
+    d = tmp_path / "static"
+    d.mkdir()
+    (d / "resume.html").write_text("<h1>Someone</h1><ul><li>Fixed text</li></ul>", encoding="utf-8")
+    with pytest.raises(TemplateError, match="no .*placeholders"):
+        find_template("static", tmp_path)
