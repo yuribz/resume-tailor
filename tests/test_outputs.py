@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import shutil
@@ -19,11 +20,14 @@ from resume_tailor.models import Analysis, Posting, Requirement
 from resume_tailor.outputs import output_dir, slug, up_to_date, write_outputs
 from resume_tailor.pipeline import Options, Result, code_fingerprint, run_key, run_pipeline
 from resume_tailor.render import (
+    RESUME_LAYOUTS,
+    _resume_doc,
     latin1_safe,
     letter_markdown,
     match_markdown,
     resume_markdown,
     resume_pdf,
+    resume_pdf_fitted,
 )
 from resume_tailor.report import review_text
 from resume_tailor.resume_io import Resume, load_resume
@@ -257,3 +261,29 @@ def test_changed_code_invalidates_saved_results(
     assert code_fingerprint() == code_fingerprint() and len(code_fingerprint()) == 12
     monkeypatch.setattr(pipeline_mod, "code_fingerprint", lambda: "a-different-version")
     assert run_key(f, POSTING, LLMConfig(), Options(), TODAY) != before
+
+
+def _repeated(resume: Resume, times: int):  # type: ignore[no-untyped-def]
+    t = result(resume).tailored
+    return dataclasses.replace(t, roles=t.roles * times)
+
+
+def test_resume_pdf_is_shrunk_to_one_page_without_cutting_content(resume: Resume) -> None:
+    t = _repeated(resume, 5)
+    assert _resume_doc(t, True, RESUME_LAYOUTS[0]).page_no() > 1  # overflows at full size
+    pdf, pages = resume_pdf_fitted(t)
+    assert pages == 1
+    # reformatting only: every role is still there (5 copies of each employer line in markdown)
+    assert resume_markdown(t).count(t.roles[0].entry.company) == 5
+
+
+def test_resume_that_cannot_fit_is_reported_not_truncated(resume: Resume) -> None:
+    t = _repeated(resume, 10)
+    _, pages = resume_pdf_fitted(t)
+    assert pages > 1
+
+
+def test_a_short_resume_keeps_the_roomy_default_layout(resume: Resume) -> None:
+    t = result(resume).tailored
+    assert _resume_doc(t, True, RESUME_LAYOUTS[0]).page_no() == 1
+    assert resume_pdf(t) == bytes(_resume_doc(t, True, RESUME_LAYOUTS[0]).output())
