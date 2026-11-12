@@ -27,11 +27,23 @@ def find_template(name: str, user_dir: Path) -> Path:
     candidates = [Path(name).expanduser(), user_dir / name, BUILTIN_DIR / name]
     for c in candidates:
         if (c / HTML_FILE).is_file():
+            _check_has_placeholders(c / HTML_FILE)
             return c.resolve()
     raise TemplateError(
         f"template {name!r} not found: looked for {HTML_FILE} in "
         + ", ".join(str(c) for c in candidates)
     )
+
+
+def _check_has_placeholders(path: Path) -> None:
+    """A page with no Jinja placeholders is a finished document, not a template: rendering it
+    would print that fixed text instead of the tailored resume."""
+    text = path.read_text(encoding="utf-8")
+    if "{{" not in text and "{%" not in text:
+        raise TemplateError(
+            f"{path} has no {{{{ placeholders }}}} or {{% loops %}}, so it would print its own "
+            "fixed text instead of the tailored resume. Turn it into a template (see README)."
+        )
 
 
 def fingerprint(tpl: Path) -> str:
