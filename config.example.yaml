@@ -17,6 +17,8 @@ cache_dir: .cache
 
 tailor:
   rephrase: false               # false = select/reorder bullets verbatim; true = allow verified rewording
+  # template: modern          # HTML/CSS resume template (needs `pip install -e '.[html]'`); empty = plain PDF
+  # template_dir: resume/templates   # your own templates: <dir>/<name>/resume.html + style.css
 
 jobpoller:
   # How `--job-id` reaches jobpoller. Read-only: only `jobpoller show <id> --json` is ever run.

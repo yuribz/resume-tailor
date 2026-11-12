@@ -9,6 +9,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .htmlrender import render_fitted
 from .models import Posting
 from .pipeline import Options, Result
 from .render import (
@@ -72,11 +73,21 @@ def build_state(r: Result, key: str, model: str, opts: Options, files: list[str]
 
 
 def write_outputs(
-    root: Path, r: Result, resume: Resume, key: str, model: str, opts: Options
+    root: Path,
+    r: Result,
+    resume: Resume,
+    key: str,
+    model: str,
+    opts: Options,
+    template: Path | None = None,
 ) -> tuple[Path, list[str]]:
     out = output_dir(root, r.posting)
     out.mkdir(parents=True, exist_ok=True)
-    resume_bytes, pages = resume_pdf_fitted(r.tailored)
+    html_text = ""
+    if template:
+        html_text, resume_bytes, pages = render_fitted(r.tailored, template)
+    else:
+        resume_bytes, pages = resume_pdf_fitted(r.tailored)
     if pages > 1:
         print(
             f"warning: resume.pdf is {pages} pages even at the tightest layout; "
@@ -88,6 +99,8 @@ def write_outputs(
         "resume.pdf": resume_bytes,
         "match.md": match_markdown(r, resume),
     }
+    if html_text:
+        files["resume.html"] = html_text
     if r.letter:
         files["cover_letter.md"] = letter_markdown(r.letter)
         files["cover_letter.pdf"] = letter_pdf(r.letter)

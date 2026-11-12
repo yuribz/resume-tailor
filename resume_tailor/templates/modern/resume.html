@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ name }}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<header>
+  <h1>{{ name }}</h1>
+  <p class="contact">{{ contact_line }}</p>
+</header>
+{% if summary %}
+<section><h2>Summary</h2><p>{{ summary }}</p></section>
+{% endif %}
+{% if skills %}
+<section><h2>Skills</h2>
+  <ul class="skills">
+  {% for g in skills %}<li><b>{{ g.group }}</b> {{ g['items']|join(', ') }}</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+<section><h2>Experience</h2>
+{% for r in roles %}
+  <article>
+    <div class="row"><h3>{{ r.role }}, {{ r.company }}</h3><span class="when">{{ r.dates }}</span></div>
+    {% if r.location %}<p class="where">{{ r.location }}</p>{% endif %}
+    <ul>{% for b in r.bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+  </article>
+{% endfor %}
+</section>
+{% if projects %}
+<section><h2>Projects</h2>
+{% for p in projects %}
+  <article>
+    <h3>{{ p.name }}{% if p.link %} <span class="where">({{ p.link }})</span>{% endif %}</h3>
+    <ul>{% for b in p.bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+  </article>
+{% endfor %}
+</section>
+{% endif %}
+{% if education %}
+<section><h2>Education</h2>
+{% for e in education %}
+  <div class="row"><h3>{{ e.degree }}, {{ e.school }}</h3><span class="when">{{ e.dates }}</span></div>
+{% endfor %}
+</section>
+{% endif %}
+{% if certifications %}
+<section><h2>Certifications</h2>
+  <ul>{% for c in certifications %}<li>{{ c.line }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+</body>
+</html>

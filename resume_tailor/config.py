@@ -40,6 +40,8 @@ class Config:
     output_dir: Path
     cache_dir: Path
     rephrase: bool = False
+    template: str = ""  # HTML template name or folder; empty = built-in fpdf2 layout
+    template_dir: Path = Path("resume/templates")
     jobpoller_command: tuple[str, ...] = field(default=("jobpoller",))
     jobpoller_config: Path | None = None
 
@@ -95,6 +97,8 @@ def parse_config(raw: object, path: Path) -> Config:
         output_dir=_resolve(base, raw.get("output_dir", "output")),
         cache_dir=_resolve(base, raw.get("cache_dir", ".cache")),
         rephrase=bool(tailor.get("rephrase", False)),
+        template=str(tailor.get("template") or ""),
+        template_dir=_resolve(base, tailor.get("template_dir", "resume/templates")),
         jobpoller_command=tuple(command),
         jobpoller_config=_resolve(base, jp["config"]) if jp.get("config") else None,
     )

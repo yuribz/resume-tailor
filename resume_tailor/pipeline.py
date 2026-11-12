@@ -29,6 +29,7 @@ class Options:
     accepted: frozenset[str] = frozenset()
     letter: bool = True
     suggest: bool = False
+    template_id: str = ""  # fingerprint of the HTML template, so editing it regenerates
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ def run_key(resume_path: Path, posting: Posting, llm: LLMConfig, opts: Options, 
     return key_of(
         resume_path.read_bytes().hex(), posting.content_hash(), llm.model, llm.num_ctx,
         llm.temperature, opts.rephrase, sorted(opts.accepted), opts.letter, opts.suggest,
+        opts.template_id,
         prompts_fingerprint(), code_fingerprint(), f"{today.year}-{today.month}",
     )  # fmt: skip
 
