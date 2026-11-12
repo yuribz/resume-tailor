@@ -53,6 +53,9 @@ def build_state(r: Result, key: str, model: str, opts: Options, files: list[str]
             "removed": [{"sentence": s, "findings": [asdict(f) for f in fs]}
                         for s, fs in r.letter.removed],
             "cliches": list(r.letter.cliches),
+            "bends": [{"skill": k, "sentence": s} for k, s in r.letter.bends],
+            "stretches": [{"words": k, "sentence": s} for k, s in r.letter.stretches],
+            "style": list(r.letter.style),
         }  # fmt: skip
     p = r.posting
     return {

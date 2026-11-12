@@ -108,8 +108,23 @@ def match_markdown(r: Result, resume: Resume) -> str:
         out += ["", "## Cover letter sentences removed"]
         for sentence, findings in r.letter.removed:
             out += [f"- {sentence}"] + [f"  - {f.kind} `{f.claim}`: {f.detail}" for f in findings]
-    if r.letter and r.letter.cliches:
-        out += ["", "## Style", "Cliches still in the letter: " + ", ".join(r.letter.cliches)]
+    if r.letter and r.letter.bends:
+        out += [
+            "", "## Cover letter: skills it names without claiming them",
+            "Each of these is framed as something to learn or a bridge from a related skill. "
+            "Make sure you are comfortable saying it:",
+        ]  # fmt: skip
+        out += [f"- **{skill}**: {sentence}" for skill, sentence in r.letter.bends]
+    if r.letter and r.letter.stretches:
+        out += [
+            "", "## Cover letter: sentences worded beyond your bullets",
+            "Nothing here breaks a number, tool, title or employer, but the wording goes past "
+            "what your bullets say. Keep each only if it is fair:",
+        ]  # fmt: skip
+        out += [f"- {sentence}" for _, sentence in r.letter.stretches]
+    style = [*(f"Cliche: {c}" for c in r.letter.cliches), *r.letter.style] if r.letter else []
+    if style:
+        out += ["", "## Style", *[f"- {s}" for s in style]]
     if a.dropped:
         out += ["", "## Ignored model claims", "Requirements whose quote is not in the posting:"]
         out += [f"- {d}" for d in a.dropped]
@@ -204,10 +219,15 @@ class _Doc(FPDF):
         self.ln(pts * self.layout.gap)
 
 
+_FIXED_DATE = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
 def _pdf_base(compress: bool, layout: Layout = RESUME_LAYOUTS[0]) -> _Doc:
     pdf = _Doc(layout)
     pdf.set_compression(compress)
     pdf.set_title("")
+    # fpdf2 stamps the current time (to the second): that made equal inputs render unequal bytes
+    pdf.set_creation_date(_FIXED_DATE)
     return pdf
 
 
@@ -219,15 +239,10 @@ def _resume_doc(t: TailoredResume, compress: bool, layout: Layout) -> _Doc:
     def heading(name: str) -> None:
         pdf.space(3)
         pdf.para(name.upper(), 10.5, True, 1)
-_FIXED_DATE = datetime(2000, 1, 1, tzinfo=timezone.utc)
-
-
 
     if t.summary:
         heading("Summary")
         pdf.para(t.summary)
-    # fpdf2 stamps the current time (to the second): that made equal inputs render unequal bytes
-    pdf.set_creation_date(_FIXED_DATE)
     if t.skills:
         heading("Skills")
         for g in t.skills:

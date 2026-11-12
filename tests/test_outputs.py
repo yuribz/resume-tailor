@@ -65,7 +65,10 @@ class FakeLLM:
                          "terms": ["Rust"], "years": 0, "alternatives": False}]}  # fmt: skip
         if first == "paragraphs":
             return {"paragraphs": ["At Acme Corp I built FastAPI microservices handling 2M "
-                                   "requests per day on PostgreSQL. I managed 10 engineers."]}
+                                   "requests per day on PostgreSQL. I managed 10 engineers. "
+                                   "I haven't worked with Rust yet, but I'm keen to learn it. "
+                                   "I built FastAPI microservices on PostgreSQL for resilient "
+                                   "low-latency traffic."]}
         if first == "text":  # rephrase: a rewrite that inflates the verb
             return {"text": user.split("Resume bullet:\n", 1)[1].split("\n\n")[0]
                     .replace("Led", "Managed")}  # fmt: skip
@@ -101,7 +104,10 @@ def test_letter_and_match_markdown(resume: Resume) -> None:
     md = match_markdown(r, resume)
     for needle in ("## Possible deal-breakers", "US citizens only", "### Gap: Rust",
                    "### Covered: Python", "## Cover letter sentences removed",
-                   "I managed 10 engineers"):  # fmt: skip
+                   "I managed 10 engineers", "## Cover letter: skills it names without claiming",
+                   "- **Rust**: I haven't worked with Rust yet",
+                   "## Cover letter: sentences worded beyond your bullets",
+                   "resilient low-latency traffic"):  # fmt: skip
         assert needle in md, needle
 
 

@@ -49,7 +49,10 @@ def prompts_fingerprint() -> str:
     )[:12]  # fmt: skip
 
 
-_CODE = ("analyze", "letter", "match", "outputs", "pipeline", "render", "tailor", "terms", "verify")
+_CODE = (
+    "analyze", "letter", "letter_plan", "match", "outputs", "pipeline", "render", "tailor",
+    "terms", "verify",
+)  # fmt: skip
 
 
 def code_fingerprint() -> str:
@@ -84,5 +87,5 @@ def run_pipeline(
     letter = None
     if opts.letter:
         ctx = build_context(resume, tailor_mod.posting_terms(analysis))
-        letter = write_letter(posting, analysis, tailored, ctx, llm)
+        letter = write_letter(posting, analysis, tailored, ctx, llm, matched)
     return Result(posting, analysis, matched, tailored, letter)

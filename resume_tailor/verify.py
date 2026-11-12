@@ -122,7 +122,9 @@ _STOP = frozenset(
     """the and for with that this you your our are was were been being will have has had from into
     over using used use also than then each other their them they its via per such more most all
     any can may not but out off who whom which what when where while within across through about
-    both between under after before during onto upon""".split()
+    both between under after before during onto upon how those these would could should i'd i'm
+    i've i'll we're it's here there very just really even still now our ours whose whether
+    because since though although until unless""".split()
 )
 
 
@@ -245,9 +247,15 @@ def _ladder_map(ladder: dict[int, str]) -> dict[str, int]:
 _LADDERS = {"technical": _ladder_map(_TECH_LADDER), "people": _ladder_map(_PEOPLE_LADDER)}
 
 
+_POSSESSIVE = frozenset("my your their our its his her one's on of".split())
+
+
 def _ladder_level(text: str, ladder: dict[str, int]) -> tuple[int, str]:
     best, word = 0, ""
-    for w in _words(text):
+    words = _words(text)
+    for i, w in enumerate(words):
+        if w == "own" and i and words[i - 1] in _POSSESSIVE:
+            continue  # "my own work" is an adjective, not "I own it"
         lvl = ladder.get(w, 0)
         if lvl > best:
             best, word = lvl, w
@@ -313,8 +321,11 @@ def _check_direction(text: str, source_text: str) -> list[Finding]:
 
 
 def _check_tech(
-    text: str, source_text: str, source_tags: str, ctx: Context
+    text: str, source_text: str, source_tags: str, ctx: Context, relaxed: str = ""
 ) -> tuple[list[Finding], set[str]]:
+    """`relaxed` is "" (strict), "soft" (the clause only expresses willingness or a bridge) or
+    "role" (the clause talks about the role, not the candidate). Relaxed clauses may name skills
+    from the posting or elsewhere in the resume; a technology in neither stays blocked."""
     grounding = f"{source_text} {source_tags}"
     out: list[Finding] = []
     seen: set[str] = set()
@@ -330,6 +341,10 @@ def _check_tech(
             continue
         posting_only = any(norm(f) in ctx.posting_terms for f in forms)
         elsewhere = _resume_mentions(ctx, forms)
+        if relaxed and (posting_only or elsewhere):
+            if relaxed == "soft" and posting_only and not elsewhere:
+                out.append(Finding("bend", NOTE, term, "named to learn or bridge to"))
+            continue
         if posting_only and not elsewhere:
             out.append(Finding("posting-only", BLOCK, term,
                                "skill is only in the job posting, not your resume"))  # fmt: skip
@@ -358,6 +373,8 @@ def _proper_nouns(text: str) -> list[str]:
         tok = raw.strip(_PUNCT)
         tok = re.sub(r"['\u2019]s$", "", tok)  # possessive: GitLab's -> GitLab
         if len(tok) < 2 or not tok[0].isalpha() and tok[0] not in ".":
+            continue
+        if re.fullmatch(r"I['\u2019](?:m|d|ve|ll)", tok):
             continue
         sentence_start = i == 0 or tokens[i - 1][-1:] in ".!?"
         camel = bool(re.search(r"[a-z][A-Z]", tok))
@@ -479,22 +496,148 @@ def split_sentences(text: str) -> list[str]:
     return [p for p in out if p]
 
 
-LETTER_NOVELTY_LIMIT = NOVELTY_LIMIT  # a letter is held to the same bar as a resume line
+LETTER_NOVELTY_LIMIT = 0.45  # per experience clause: looser than a resume line (0.35)
+STRETCH_FROM = 0.25  # between this and the limit a claim is allowed but flagged for review
+TAIL_NOVELTY_LIMIT = 0.25  # "..., ensuring X": an outcome added to a fact must be nearly all fact
 _EXPERIENCE_CLAIM = re.compile(
-    r"\b(my (experience|background|work|expertise|skills?|track)|i (have|had|ve|did|do)\b|"
+    r"\b(my (experience|background|work|expertise|skills?|track|ability|abilities|capacity|"
+    r"strengths?|proficiency|grasp|command)|(?:grasp|command|mastery) of|"
+    r"i (have|had|ve|did|do)\b|i can\b|i(?:'m| am) (?:able|capable|good|strong|skilled)|"
+    r"i (?:also |now |currently |still |regularly )?(?:ensure|keep|handle|run|work|optimi[sz]e|"
+    r"reduce|improve|monitor|debug|own|manage|lead|build|design|develop|maintain|write|deliver|"
+    r"ship|deploy|automate|oversee|drive|scale|support|coordinate|create|implement|architect)\b|"
+    r"i know how|(?:show|shows|showing|demonstrates?|demonstrating|proves?|proving) (?:that )?i\b|"
     r"i've|experience (in|with|of)|skilled|expert|i (built|led|wrote|designed|developed|"
     r"maintained|managed|ran|created|shipped|delivered|migrated|implemented|worked|used|owned|"
     r"cut|reduced|improved|automated|deployed))",
     re.I,
 )
+# Anything that asserts the candidate can do / has done something.
+_CLAIMY = re.compile(
+    _EXPERIENCE_CLAIM.pattern
+    + r"|\b(experienced|proficient|fluent|comfortable (?:with|in)|familiar(?:ity)? with|versed|"
+    r"hands-on|well[- ]versed|strong (?:in|with)|background in|expertise)\b",
+    re.I,
+)
+# The three kinds of sentence that are allowed to touch skills the resume does not back.
+_GAP = re.compile(
+    r"\b(haven't|have not|hasn't|not yet|yet to|new to me|never (?:used|worked|touched)|"
+    r"no (?:direct |hands-on |professional |prior |formal )?(?:experience|exposure)|"
+    r"don't (?:yet )?have (?:any |direct |hands-on )?(?:experience|exposure))\b",
+    re.I,
+)
+_WILL = re.compile(
+    r"\b(learn(?:ing)?|pick(?:ing)? up|get up to speed|ramp(?:ing)? up|keen|eager|open to|"
+    r"happy to|glad to|interested in|drawn to|curious|appeals?|looking to (?:grow|build|deepen)|"
+    r"want(?:s)? to (?:learn|grow|deepen)|look(?:ing)? forward to (?:learn|work)|"
+    r"excited (?:about|by|to learn)|(?:draws?|excites?|interests?|attracts?|motivates?|"
+    r"intrigues?) me)\b",
+    re.I,
+)
+_BRIDGE = re.compile(
+    r"\b(carr(?:y|ies|ied) over|transfer(?:s|red)?|translat\w+|similar|comparable|"
+    r"closely related|adjacent|same (?:ideas|concepts|principles|fundamentals))\b",
+    re.I,
+)
+# "expand my skills" states intent; it is not a claim about experience
+_GROWING = re.compile(
+    r"\b(?:expand|grow|deepen|broaden|sharpen|strengthen|build on|add to|extend)\w*\s+"
+    r"(?:my|our)\s+(?:skills?|experience|background|knowledge|expertise)\b"
+    r"|\bi (?:can|could|would|will|'d|'ll) (?:contribute|help|support|bring|add|offer|be)\b",
+    re.I,
+)
+# reflection on a fact ("..., giving me insight into X") is allowed but flagged for review
+_REFLECT = re.compile(
+    r"^\W*(?:giving|teaching|gaining|showing|"
+    r"which\s+(?:taught|showed|gave|required|meant|helped))\b",
+    re.I,
+)
+# a participial tail adds an outcome to the fact before it
+_TAIL = re.compile(
+    r"^\W*(?:ensuring|allowing|enabling|helping|making|resulting in|leading to|so that|"
+    r"which (?:ensured|allowed|enabled|helped|made|resulted|led))\b",
+    re.I,
+)
+_FIRST = re.compile(r"\b(i|i've|i'm|i'd|i'll|my|me|myself|mine)\b", re.I)
+_DONE = re.compile(
+    r"\b(used|built|worked|deployed|managed|ran|wrote|shipped|developed|operated|configured|"
+    r"maintained|implemented|designed|led|owned|migrated|automated)\b",
+    re.I,
+)
+_HAVE_SKILL = (
+    r"(?:experience|expertise|experienced|proficient|fluent|comfortable|familiar|skilled|expert)"
+    r"\s+(?:with|in|of|using)"
+)
+# "... meets your need for X": what follows describes the role's needs, not the candidate
+_FITS = (
+    r"(?:meets?|matches|fits|aligns? with|mirrors?|reflects?|echoes|parallels?|"
+    r"maps? (?:directly )?(?:to|onto)|addresses|speaks to|lines up with|is relevant to)"
+    r"\s+(?:your|the|this|these|\w+['\u2019]s)\b"
+)
+_CLAUSE_SPLIT = re.compile(
+    r"\s*(?:;|—|–|\s-\s"
+    r"|,\s+(?=(?:but|while|so|though|although|yet|whereas|which)\b)"
+    r"|,\s+(?=and\s+(?:I|my|the|this|that|it|these|those)\b)"
+    r"|,\s+(?=(?:I|my)\b)"
+    r"|\s+(?=(?:but|although|though|whereas)\b)"
+    r"|\s+(?=and I\b)"
+    r"|\s+(?:(?:also|directly|that|which)\s+)?(?=" + _FITS + r")"
+    r"|\s+(?=(?:feels?|seems?|sounds?|looks?)\s+(?:\w+\s+){0,2}?"
+    r"(?:aligned|relevant|similar|close|connected|related|familiar)\b)"
+    r"|,\s+(?=(?:ensuring|allowing|enabling|helping|making|resulting in|leading to)\b)"
+    r"|,\s+(?=(?:giving|teaching|gaining|which (?:taught|showed|gave)) )"
+    r"|[,.]?\s+(?=(?:shows?|showing|demonstrates?|demonstrating|proves?|proving)\s+(?:that\s+)?(?:I|my)\b)"
+    r")\s*"
+)
 
 
-def _check_letter_claims(sentence: str, support_text: str, names: Iterable[str]) -> list[Finding]:
-    """Sentences that claim experience must stay close to the bullets they draw on."""
-    if not _EXPERIENCE_CLAIM.search(sentence):
+def split_clauses(sentence: str) -> list[str]:
+    return [c for c in _CLAUSE_SPLIT.split(sentence) if c and c.strip()]
+
+
+_OUTCOME = frozenset(
+    """promoted promotion promotions award awarded awards recognized recognised recognition
+    praised honored honoured rewarded bonus raise saved revenue profit profits""".split()
+)
+
+
+def _check_outcomes(text: str, source_text: str) -> list[Finding]:
+    """Reflection is welcome; invented honours and business results are not."""
+    src = set(_words(source_text))
+    return [
+        Finding("outcome", BLOCK, w, "result or recognition not in the source bullet")
+        for w in dict.fromkeys(_words(text))
+        if w in _OUTCOME and w not in src
+    ]
+
+
+def _check_tail(clause: str, support_text: str, names: Iterable[str]) -> list[Finding]:
+    skip = {stem(w) for n in names for w in _words(n)}
+    toks = {t for t in _content_tokens(clause) if t not in skip}
+    if not toks:
         return []
-    skip = {w for n in names for w in _words(n)}
-    toks = {t for t in _content_tokens(sentence) if t not in {stem(w) for w in skip}}
+    novel = toks - _content_tokens(support_text)
+    if len(novel) / len(toks) > TAIL_NOVELTY_LIMIT:
+        return [Finding("novelty", BLOCK, ", ".join(sorted(novel)[:6]),
+                        "outcome added to the fact is not in your bullets")]  # fmt: skip
+    return []
+
+
+# words too generic to identify an invented capability: they frame a claim rather than add to it
+_FRAMING = frozenset(
+    stem(w) for w in """experience experienced skill skills work background expertise knowledge
+    foundation insight give gives giving bring brings strong solid real hands-on
+    welcome chance discuss talk conversation contribute support goal opportunity role company
+    able way data system service software code engineering project tool application
+    platform solution process align aligned feel feels seem relevant similar closely directly
+    natural fit mirror relate related connect""".split()
+)
+
+
+def _check_letter_claims(clause: str, support_text: str, names: Iterable[str]) -> list[Finding]:
+    """A clause that claims experience must stay close to the bullets it draws on."""
+    skip = {stem(w) for n in names for w in _words(n)} | _FRAMING
+    toks = {t for t in _content_tokens(clause) if t not in skip}
     if not toks:
         return []
     novel = toks - _content_tokens(support_text)
@@ -502,6 +645,9 @@ def _check_letter_claims(sentence: str, support_text: str, names: Iterable[str])
     if ratio > LETTER_NOVELTY_LIMIT:
         detail = f"experience claim not supported by your bullets ({ratio:.0%} new words)"
         return [Finding("novelty", BLOCK, ", ".join(sorted(novel)[:6]), detail)]
+    if ratio >= STRETCH_FROM:
+        detail = f"worded beyond your bullets ({ratio:.0%} new words): check it is fair"
+        return [Finding("stretch", NOTE, ", ".join(sorted(novel)[:6]), detail)]
     return []
 
 
@@ -514,35 +660,142 @@ def _supporting(sentence: str, bullets: Sequence[Bullet]) -> list[Bullet]:
     return strong or ([scored[0][1]] if scored and scored[0][0] >= 1 else [])
 
 
+def _claimed_unsupported(
+    clause: str, ctx: Context, grounded: str, willingness_only: bool
+) -> list[Finding]:
+    """Soft clauses may name a skill to learn, never claim to have used it. With
+    `willingness_only`, any action verb in the clause counts too ("keen to learn X, used it")."""
+    out: list[Finding] = []
+    for term in ctx.tech:
+        forms = ctx.index.same_forms(term)
+        if any(contains(grounded, f) for f in forms):
+            continue
+        if not any(norm(f) in ctx.posting_terms for f in forms):
+            continue
+        hit = willingness_only and bool(_DONE.search(clause)) and contains(clause, term)
+        for f in forms:
+            tail = rf"\W+(?:\w+\W+){{0,1}}{re.escape(f)}(?![\w+#])"
+            before = rf"\b{_DONE.pattern[2:-2]}\b(?:\W+\w+){{0,4}}?\W+{re.escape(f)}(?![\w+#])"
+            skill_noun = r"(?:experience|expertise|background|skills?|knowledge)\b"
+            noun = rf"(?<![\w+#]){re.escape(f)}\s+{skill_noun}"
+            if (
+                re.search(before, clause, re.I)
+                or re.search(_HAVE_SKILL + tail, clause, re.I)
+                or re.search(noun, clause, re.I)
+            ):
+                hit = True
+        if hit:
+            out.append(Finding("claimed", BLOCK, term, "claims experience the resume lacks"))
+    return out
+
+
+def _gap_contradiction(clause: str, ctx: Context) -> list[Finding]:
+    """Saying "I haven't used X" about a skill the resume lists is wrong in the other direction."""
+    m = _GAP.search(clause)
+    if not m:
+        return []
+    tail = " ".join(clause[m.end() :].split()[:8])
+    out: list[Finding] = []
+    for term in ctx.tech:
+        forms = ctx.index.same_forms(term)
+        if contains(tail, term) and _resume_mentions(ctx, forms):
+            out.append(Finding("gap-claim", BLOCK, term,
+                               "says you lack a skill that your resume lists"))  # fmt: skip
+    return out
+
+
+def _skills_text(ctx: Context) -> str:
+    return " ".join(i for g in ctx.resume.skills for i in g.items)
+
+
+def _check_clause(
+    clause: str,
+    sentence_support: list[Bullet],
+    bullets: Sequence[Bullet],
+    ctx: Context,
+    names: list[str],
+    pool_orgs: set[str],
+) -> list[Finding]:
+    support = _supporting(clause, bullets) or sentence_support
+    src = " ".join(b.text for b in support)
+    skills = _skills_text(ctx)  # a skill the candidate lists is theirs to mention
+    tags = " ".join([*(t for b in support for t in b.tags), skills])
+    owners = [ctx.owners[b.id] for b in support if b.id in ctx.owners]
+    own_names = [x for o in owners for x in (o.company, o.role) if x]  # employer, project, degree
+    orgs = {norm(o.company) for o in owners}
+    all_names = [*names, *own_names]
+
+    clause = clause.replace("\u2019", "'")
+    gap = bool(_GAP.search(clause))
+    claim = bool(_CLAIMY.search(_GROWING.sub("", clause)))
+    bridge = bool(_BRIDGE.search(clause))
+    willing = bool(_WILL.search(clause)) or bridge
+    soft = gap or (willing and (not claim or bridge))
+    subjects = [re.escape(n) for n in names if n]  # the company, the posting's title
+    about = (r"(?:the|this|these|those)\s+(?:role|position|job|posting|opportunity|team|company|"
+             r"stack|platform|business|needs?|work (?:at|here|you)|problems?|challenges?)")
+    named = f"(?:the\\s+)?(?:{'|'.join(subjects)})" if subjects else "(?!)"
+    starts_about_role = bool(re.match(rf"^\W*(?:{about}|your|their|{named})\b", clause, re.I))
+    fits_role = bool(re.match(r"^\W*(?:(?:also|directly)\s+)?" + _FITS, clause, re.I))
+    about_role = not _FIRST.search(clause) and (starts_about_role or fits_role)
+    relaxed = "soft" if soft else ("role" if about_role else "")
+
+    # "your pipelines that move data into MySQL" describes the employer, not the candidate
+    scan = re.sub(r"\byour\b[^,;.]*", " ", clause, flags=re.I)
+    out: list[Finding] = []
+    out += _check_numbers(clause, src)
+    tech, done = _check_tech(scan, src, tags, ctx, relaxed)
+    out += tech
+    out += _check_entities(scan, src, tags, all_names, ctx, done)
+    if scan != clause:
+        out += _claimed_unsupported(clause, ctx, f"{src} {tags}", False)
+    out += _check_employers(clause, orgs if support else pool_orgs, ctx)
+    if not soft and not about_role:  # ownership only matters when the clause claims past work
+        out += _check_verbs(clause, src)
+    role_text = " ".join(own_names)
+    if about_role:
+        role_text += " " + " ".join(names)  # the posting's own title is fine to repeat
+    if not about_role:  # "millions of events" describes the employer's scale, not the candidate's
+        out += _check_scope_titles(clause, src, role_text)
+    out += _check_direction(clause, src)
+    out += _check_years(clause, src, None)
+    out += _check_outcomes(clause, src)
+    if soft:
+        if not gap:  # "I haven't used X" is a denial, not a claim
+            only_willing = willing and not bridge
+            out += _claimed_unsupported(clause, ctx, f"{src} {tags}", only_willing)
+        out += _gap_contradiction(clause, ctx)
+    elif claim and not about_role:
+        out += _check_letter_claims(clause, f"{src} {tags}", all_names)
+    if _TAIL.match(clause):
+        out += _check_tail(clause, src, all_names)
+    if _REFLECT.match(clause):
+        out.append(Finding("stretch", NOTE, clause[:60], "reflection beyond your bullets"))
+    return out
+
+
 def verify_letter(
     text: str,
     bullets: Sequence[Bullet],
     ctx: Context,
     allowed_names: Iterable[str] = (),
 ) -> list[tuple[str, Verdict]]:
-    """Check each letter sentence against the verified bullets it draws on.
+    """Check each letter sentence, clause by clause, against the verified bullets it draws on.
 
-    Numbers, technologies, names, years and ownership verbs must be grounded in those bullets
-    (not in the whole pool, which would let facts from different jobs be fused), and an employer
-    may only be named if it owns one of them."""
+    Hard claims stay strict: numbers, technologies, titles, years, ownership verbs and employers
+    must be grounded in those bullets (not in the whole pool, which would let facts from
+    different jobs be fused). Three kinds of clause get a narrower lane, because they claim
+    nothing about the candidate's past: willingness ("keen to learn X"), honest gaps ("I haven't
+    used X") and bridges ("my Postgres work carries over to MySQL"), plus statements about the
+    role itself. They may name posting skills, but never claim to have used them."""
     names = list(allowed_names)
     pool_orgs = {norm(ctx.owners[b.id].company) for b in bullets if b.id in ctx.owners}
     results: list[tuple[str, Verdict]] = []
     for sentence in split_sentences(text):
-        support = _supporting(sentence, bullets)
-        src = " ".join(b.text for b in support)
-        tags = " ".join(t for b in support for t in b.tags)
-        orgs = {norm(ctx.owners[b.id].company) for b in support if b.id in ctx.owners}
+        sentence_support = _supporting(sentence, bullets)
         findings: list[Finding] = []
-        findings += _check_numbers(sentence, src)
-        tech, done = _check_tech(sentence, src, tags, ctx)
-        findings += tech
-        findings += _check_entities(sentence, src, tags, names, ctx, done)
-        findings += _check_employers(sentence, orgs if support else pool_orgs, ctx)
-        findings += _check_verbs(sentence, src)
-        findings += _check_scope_titles(sentence, src, " ".join(names))
-        findings += _check_direction(sentence, src)
-        findings += _check_years(sentence, src, None)
-        findings += _check_letter_claims(sentence, src, names)
-        results.append((sentence, Verdict(tuple(findings))))
+        for clause in split_clauses(sentence):
+            findings += _check_clause(clause, sentence_support, bullets, ctx, names, pool_orgs)
+        unique = list(dict.fromkeys(findings))
+        results.append((sentence, Verdict(tuple(unique))))
     return results

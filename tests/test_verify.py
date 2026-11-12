@@ -290,3 +290,139 @@ def test_letter_embellishment_after_a_true_clause_is_caught(ctx: Context, resume
     (_, v), = verify_letter("I maintained internal Django tools used by 40 support staff.",
                             bullets, ctx)  # fmt: skip
     assert v.ok
+
+
+# --- letter lane for willingness, honest gaps and bridges -------------------------------------
+
+LETTER_NAMES = ["Globex", "Backend Engineer", "Jordan Example"]
+LETTER_TERMS = ["Python", "PostgreSQL", "Terraform", "MySQL", "Kafka"]
+LETTER_BULLETS = ("acme-1", "acme-2", "acme-3", "initech-1", "logtail-1")
+
+
+def _letter(sentence: str, resume: Resume) -> tuple[bool, set[str], set[str]]:
+    bullets = [b for b in (resume.bullet(i) for i in LETTER_BULLETS) if b]
+    (_, v), = verify_letter(sentence, bullets, build_context(resume, LETTER_TERMS), LETTER_NAMES)
+    return v.ok, {f.kind for f in v.blocks}, {f.kind for f in v.findings if f.severity == "note"}
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "I haven't worked with Terraform yet, but I'm keen to learn it.",
+        "I haven't used Kafka professionally, and I'd be glad to pick it up.",
+        "I'm open to learning Terraform.",
+        "My Postgres work at Acme Corp carries over to MySQL.",
+        "I built FastAPI services on PostgreSQL, which is similar to MySQL.",
+        "Globex's focus on Kafka pipelines is what draws me to this role.",
+        "The Backend Engineer role is mostly Terraform and Kafka work.",
+        "In my logtail project I wrote a Go CLI that tails and filters structured logs.",
+        "I also use Docker and AWS day to day.",  # listed skills are the candidate's to mention
+        "At Acme Corp I built FastAPI microservices on PostgreSQL, which taught me to care about "
+        "reliability.",
+        "I maintained internal Django tools used by 40 support staff, my first lesson in building "
+        "for people who rely on the software.",
+        "That is work I'd like to do in my own way.",  # "own" is an adjective here
+        "These experiences show how I can contribute to your pipelines that move data into "
+        "PostgreSQL and MySQL.",
+        "I maintained internal Django tools used by 40 support staff, giving me insight into how "
+        "backend systems support broader team workflows.",
+        "My experience with Python gives me a foundation to build on.",
+        "Globex\u2019s services process millions of events per day, which feels closely aligned with "
+        "the FastAPI microservices I built at Acme Corp.",
+        "I\u2019d like to learn how Terraform can help manage infrastructure.",
+        "I led a team of 3 engineers migrating batch jobs, a task that mirrors the need to own "
+        "pipelines that move data into MySQL.",
+        "I haven\u2019t worked with Terraform yet, but I\u2019m keen to learn it.",  # curly quotes
+        "I\u2019m eager to expand my skills in streaming and infrastructure.",  # intent, not a claim
+        "My work with PostgreSQL also meets your need for strong SQL skills and experience "
+        "with relational databases.",
+    ],
+)
+def test_letter_lane_allows_honest_soft_sentences(sentence: str, resume: Resume) -> None:
+    ok, blocks, _ = _letter(sentence, resume)
+    assert ok, blocks
+
+
+@pytest.mark.parametrize(
+    ("sentence", "kind"),
+    [
+        ("I'm keen to learn Terraform and have used it daily.", "claimed"),
+        ("I have used Terraform for years.", "posting-only"),
+        ("I built Terraform modules at Acme Corp.", "posting-only"),
+        ("I built services in Python, and Terraform.", "posting-only"),
+        ("I've got experience with Kafka.", "posting-only"),
+        ("Experienced with Kafka and Terraform.", "posting-only"),
+        ("I'm keen to learn Kafka, with experience in it from Acme Corp.", "posting-only"),
+        ("My MySQL experience carries over to Kafka.", "claimed"),
+        ("I haven't used PostgreSQL.", "gap-claim"),
+        ("I'm keen to learn Haskell.", "entity"),
+        ("I used Haskell at Acme Corp.", "entity"),
+        ("I managed 10 engineers at Acme Corp.", "number"),
+        ("At Initech I built FastAPI services.", "employer"),
+        ("I led a team of 3 engineers migrating batch jobs, ensuring 99.9% uptime.", "number"),
+        ("I'm a senior engineer who built FastAPI microservices.", "title"),
+        ("I designed and owned the FastAPI microservices on PostgreSQL.", "verb"),
+        ("At Acme Corp I built FastAPI services; this work required designing scalable systems.",
+         "verb"),
+        ("I built FastAPI microservices on PostgreSQL, showing my ability to coordinate efforts "
+         "and improve system efficiency.", "novelty"),
+        ("That work earned me a promotion at Acme Corp.", "outcome"),
+        ("I led a team of 3 engineers migrating batch jobs, ensuring zero downtime for customers.",
+         "novelty"),
+        ("I'm eager to expand my skills, having built Terraform modules.", "claimed"),
+        ("I currently ensure services perform reliably under high load.", "novelty"),
+        ("I handle on-call rotations and incident response.", "novelty"),
+        ("I led a team of 3 engineers migrating batch jobs to an event-driven pipeline, which "
+         "shows I can improve efficiency.", "novelty"),
+        ("I led a team of 3 engineers migrating batch jobs, so this shows I can scale any system.",
+         "novelty"),
+        ("I can design large distributed systems.", "novelty"),
+        ("I built Terraform modules for your platform.", "posting-only"),
+        ("I have Kafka experience that fits your pipelines.", "posting-only"),
+        ("I led a team of 3 engineers, giving me 10 years of management experience.", "number"),
+        ("I built FastAPI microservices on PostgreSQL, which saved the company revenue.", "outcome"),
+    ],
+)
+def test_letter_lane_still_blocks_dishonest_sentences(
+    sentence: str, kind: str, resume: Resume
+) -> None:
+    ok, blocks, _ = _letter(sentence, resume)
+    assert not ok and kind in blocks, (sentence, blocks)
+
+
+def test_letter_may_name_a_project_or_employer_that_owns_the_fact(
+    resume: Resume, tmp_path: Path
+) -> None:
+    """The old engine stripped names it had never shown the model; names that own the fact pass."""
+    text = SAMPLE.read_text().replace("name: logtail", "name: Snek Compiler")
+    p = tmp_path / "resume.yaml"
+    p.write_text(text)
+    r = load_resume(p)
+    ok, blocks, _ = _letter(
+        "In my Snek Compiler project I wrote a Go CLI that tails and filters structured logs.", r
+    )
+    assert ok, blocks
+    ok, blocks, _ = _letter("In my Snek Compiler project I built FastAPI microservices.", r)
+    assert not ok  # the name does not make an unrelated claim true
+
+
+def test_letter_flags_wording_that_goes_beyond_the_bullets_without_blocking_it(
+    resume: Resume,
+) -> None:
+    ok, _, notes = _letter(
+        "I built FastAPI microservices on PostgreSQL for resilient low-latency traffic.", resume
+    )
+    assert ok and "stretch" in notes
+    ok, _, notes = _letter(
+        "I maintained internal Django tools used by 40 support staff, giving me insight into how "
+        "backend systems support broader team workflows.", resume)  # fmt: skip
+    assert ok and "stretch" in notes  # a reflection is allowed, but listed for review
+    ok, _, notes = _letter("At Acme Corp I built FastAPI microservices on PostgreSQL.", resume)
+    assert ok and "stretch" not in notes
+
+
+def test_letter_lane_reports_what_it_bent(resume: Resume) -> None:
+    _, _, notes = _letter("I haven't worked with Terraform yet, but I'm keen to learn it.", resume)
+    assert "bend" in notes
+    _, _, notes = _letter("At Acme Corp I built FastAPI microservices on PostgreSQL.", resume)
+    assert "bend" not in notes

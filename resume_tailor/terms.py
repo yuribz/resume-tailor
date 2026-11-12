@@ -138,6 +138,8 @@ def stem(word: str) -> str:
     """Crude suffix stripping for comparing word families. Never used to *claim* a match."""
     w = word.lower()
     w = _IRREGULAR.get(w, w)
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"  # queries -> query
     for suffix in ("ing", "ed", "es", "s"):
         if w.endswith(suffix) and len(w) - len(suffix) >= 3:
             w = w[: -len(suffix)]
