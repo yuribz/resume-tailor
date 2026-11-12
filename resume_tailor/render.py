@@ -3,6 +3,7 @@ icons, images or text boxes. `match.md` is for you, not for submission, so it ma
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from fpdf import FPDF
@@ -147,11 +148,33 @@ def latin1_safe(text: str) -> str:
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
+@dataclass(frozen=True)
+class Layout:
+    """Pure formatting knobs. Shrinking these never changes a word of the resume."""
+
+    font: float = 1.0  # multiplier on every font size
+    margin: float = 46.0  # left/right, points
+    top: float = 44.0  # top/bottom, points
+    gap: float = 1.0  # multiplier on spacing between paragraphs and sections
+
+
+# Tried in order; the first that fits one page wins. The last step is the floor for legibility
+# (body text 8.6 pt): below that we stop and report instead of producing unreadable text.
+RESUME_LAYOUTS = (
+    Layout(),
+    Layout(0.96, 42, 38, 0.8),
+    Layout(0.92, 38, 32, 0.6),
+    Layout(0.88, 34, 28, 0.4),
+    Layout(0.86, 32, 24, 0.25),
+)
+
+
 class _Doc(FPDF):
-    def __init__(self) -> None:
+    def __init__(self, layout: Layout = RESUME_LAYOUTS[0]) -> None:
         super().__init__(format="Letter", unit="pt")
-        self.set_margins(46, 44, 46)
-        self.set_auto_page_break(True, 44)
+        self.layout = layout
+        self.set_margins(layout.margin, layout.top, layout.margin)
+        self.set_auto_page_break(True, layout.top)
         self.unicode_font = next((f for f in _UNICODE_FONTS if Path(f).exists()), "")
         if self.unicode_font:
             self.add_font("U", "", self.unicode_font)
@@ -163,6 +186,7 @@ class _Doc(FPDF):
         return s if self.unicode_font else latin1_safe(s)
 
     def face(self, bold: bool, size: float) -> None:
+        size *= self.layout.font
         if self.unicode_font:
             self.set_font("U", "B" if bold else "", size)
         else:
@@ -170,25 +194,29 @@ class _Doc(FPDF):
 
     def para(self, text: str, size: float = 10, bold: bool = False, gap: float = 2) -> None:
         self.face(bold, size)
-        self.multi_cell(0, size * 1.28, self.txt(text), new_x="LMARGIN", new_y="NEXT")
-        self.ln(gap)
+        self.multi_cell(
+            0, size * self.layout.font * 1.28, self.txt(text), new_x="LMARGIN", new_y="NEXT"
+        )
+        self.ln(gap * self.layout.gap)
+
+    def space(self, pts: float) -> None:
+        self.ln(pts * self.layout.gap)
 
 
-def _pdf_base(compress: bool) -> _Doc:
-    pdf = _Doc()
+def _pdf_base(compress: bool, layout: Layout = RESUME_LAYOUTS[0]) -> _Doc:
+    pdf = _Doc(layout)
     pdf.set_compression(compress)
     pdf.set_title("")
     return pdf
 
 
-def resume_pdf(t: TailoredResume, compress: bool = True) -> bytes:
-    """Single column, selectable text, standard fonts: parses cleanly in applicant systems."""
-    pdf = _pdf_base(compress)
+def _resume_doc(t: TailoredResume, compress: bool, layout: Layout) -> _Doc:
+    pdf = _pdf_base(compress, layout)
     pdf.para(t.contact.name, 18, True, 2)
     pdf.para(_contact_line(t), 9.5, gap=8)
 
     def heading(name: str) -> None:
-        pdf.ln(3)
+        pdf.space(3)
         pdf.para(name.upper(), 10.5, True, 1)
 
     if t.summary:
@@ -205,7 +233,7 @@ def resume_pdf(t: TailoredResume, compress: bool = True) -> bytes:
         pdf.para(" | ".join(x for x in (e.location, _dates(e.start, e.end)) if x), 9.5, gap=2)
         for b in r.bullets:
             pdf.para(f"- {b.text}", gap=1)
-        pdf.ln(3)
+        pdf.space(3)
     if t.projects:
         heading("Projects")
         for p in t.projects:
@@ -220,7 +248,25 @@ def resume_pdf(t: TailoredResume, compress: bool = True) -> bytes:
         heading("Certifications")
         for c in t.certifications:
             pdf.para(", ".join(x for x in (c.name, c.issuer, c.date) if x), gap=1)
-    return bytes(pdf.output())
+    return pdf
+
+
+def resume_pdf_fitted(t: TailoredResume, compress: bool = True) -> tuple[bytes, int]:
+    """Render at the roomiest layout that fits one page. Returns (pdf, pages).
+
+    Only font size, margins and spacing change; content is never cut. pages > 1 means even the
+    tightest layout overflowed, and the caller should say so."""
+    pdf = _resume_doc(t, compress, RESUME_LAYOUTS[0])
+    for layout in RESUME_LAYOUTS:
+        pdf = _resume_doc(t, compress, layout)
+        if pdf.page_no() == 1:
+            break
+    return bytes(pdf.output()), pdf.page_no()
+
+
+def resume_pdf(t: TailoredResume, compress: bool = True) -> bytes:
+    """Single column, selectable text, standard fonts: parses cleanly in applicant systems."""
+    return resume_pdf_fitted(t, compress)[0]
 
 
 def letter_pdf(letter: LetterResult, compress: bool = True) -> bytes:

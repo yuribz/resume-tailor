@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from .render import (
     letter_pdf,
     match_markdown,
     resume_markdown,
-    resume_pdf,
+    resume_pdf_fitted,
 )
 from .resume_io import Resume
 
@@ -75,9 +76,16 @@ def write_outputs(
 ) -> tuple[Path, list[str]]:
     out = output_dir(root, r.posting)
     out.mkdir(parents=True, exist_ok=True)
+    resume_bytes, pages = resume_pdf_fitted(r.tailored)
+    if pages > 1:
+        print(
+            f"warning: resume.pdf is {pages} pages even at the tightest layout; "
+            "trim roles or bullets in your master resume (nothing was cut automatically)",
+            file=sys.stderr,
+        )
     files: dict[str, str | bytes] = {
         "resume.md": resume_markdown(r.tailored),
-        "resume.pdf": resume_pdf(r.tailored),
+        "resume.pdf": resume_bytes,
         "match.md": match_markdown(r, resume),
     }
     if r.letter:

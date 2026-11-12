@@ -2,6 +2,7 @@
 config.yaml
 config.yaml.bak
 resume/
+/resume.md
 output/
 .cache/
 *.sqlite3

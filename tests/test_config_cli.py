@@ -102,7 +102,9 @@ def test_init_ollama_down_and_missing_resume(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cfg = tmp_path / "config.yaml"
-    cfg.write_text("resume: nope.yaml\n", encoding="utf-8")
+    cfg.write_text(
+        "resume: nope.yaml\njobpoller: {command: [no-such-jobpoller-binary]}\n", encoding="utf-8"
+    )
     assert main(["init", "-c", str(cfg)], ollama(None)) == 1
     out = capsys.readouterr().out
     assert "ollama serve" in out and "resume-tailor import" in out
