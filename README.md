@@ -129,6 +129,35 @@ A blocked rewrite never reaches the resume: your original bullet stays and the r
 ladder, are not caught. That is why rewording is opt-in and `review` shows original and rewrite
 side by side. Read the output before you submit it.
 
+## HTML/CSS templates
+
+The default PDF is plain on purpose. For a styled resume, bring your own HTML + CSS:
+
+```sh
+pip install -e '.[html]'                       # jinja2 + weasyprint (local, no browser)
+resume-tailor tailor --job-id 14 --template modern    # built-in styled template
+```
+
+Your own: make `resume/templates/<name>/resume.html` and `style.css` (gitignored with `resume/`),
+then `--template <name>`, or set `tailor.template` / `tailor.template_dir` in `config.yaml`.
+`--template ""` goes back to the plain layout. Output adds `resume.html` next to `resume.pdf`.
+
+The template is Jinja2 (sandboxed, auto-escaped, undefined names are errors). Available data:
+`name`, `contact_line`, `contact{location,email,phone,links}`, `summary`,
+`skills[{group,items}]`, `roles[{role,company,location,start,end,dates,bullets}]`,
+`projects[{name,link,bullets}]`, `education[{degree,school,dates}]`,
+`certifications[{name,issuer,date,line}]`, and `css`. Put `<style>{{ css }}</style>` in the page.
+`bullets` are plain strings that already passed the verifier, so a template can style and arrange
+the resume but cannot add a claim to it.
+
+One-page fit works by CSS variables the tool defines in `css`: `--scale` (font), `--gap`
+(spacing), `--margin`, `--top`. Write sizes as `calc(10pt * var(--scale))` and spacing as
+`calc(6pt * var(--gap))`; the tool tries tighter values until it fits. A template that ignores them
+still renders, but cannot shrink, and you get a "pages > 1" warning. The tool also sets `@page`
+(Letter, margins from the variables). Keep it one column, no tables or images, and avoid
+`Helvetica` in `font-family` (fontconfig can map it to a bitmap font): use `Liberation Sans`,
+`Arial`, `DejaVu Sans`. Editing a template regenerates affected outputs on the next run.
+
 ## Profiles
 
 `llm.profile` mirrors jobpoller's. Any explicit `llm.*` key overrides the preset.

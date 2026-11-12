@@ -16,6 +16,7 @@ from .analyze import analyze, description_budget
 from .cache import JsonCache
 from .compare import check_models_pulled, compare_models, render_comparison
 from .config import PROFILES, Config, ConfigError, load_config
+from .htmlrender import TemplateError, find_template, fingerprint
 from .importer import ImportDraftError, import_resume
 from .llm import LLMError, OllamaLLM, stderr_progress
 from .match import match_all, render_text, suggest_for_gaps
@@ -108,14 +109,17 @@ def _cmd_match(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> i
 
 
 def _cmd_tailor(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> int:
-    opts = Options(
-        rephrase=args.rephrase or cfg.rephrase,
-        accepted=frozenset(x for x in (args.accept or "").split(",") if x),
-        letter=not args.no_letter,
-        suggest=args.suggest,
-    )
     today = date.today()
     try:
+        name = args.template if args.template is not None else cfg.template
+        tpl = find_template(name, cfg.template_dir) if name else None
+        opts = Options(
+            rephrase=args.rephrase or cfg.rephrase,
+            accepted=frozenset(x for x in (args.accept or "").split(",") if x),
+            letter=not args.no_letter,
+            suggest=args.suggest,
+            template_id=fingerprint(tpl) if tpl else "",
+        )
         resume = load_resume(cfg.resume)
         posting = _load_posting(cfg, args, client)
         key = run_key(cfg.resume, posting, cfg.llm, opts, today)
@@ -129,8 +133,10 @@ def _cmd_tailor(cfg: Config, args: argparse.Namespace, client: httpx.Client) -> 
         mode = "rephrase" if opts.rephrase else "select-only"
         print(f"{posting.title} @ {posting.company}  model {cfg.llm.model}  {mode}")
         result = run_pipeline(posting, resume, llm, cfg.llm.num_ctx, opts, today)
-        out, _ = write_outputs(cfg.output_dir, result, resume, key, cfg.llm.model, opts)
-    except (ResumeError, SourceError, LLMError, OSError) as e:
+        out, _ = write_outputs(
+            cfg.output_dir, result, resume, key, cfg.llm.model, opts, tpl
+        )
+    except (ResumeError, SourceError, LLMError, TemplateError, OSError) as e:
         print(f"\nerror: {e}", file=sys.stderr)
         return 1
     state = json.loads((out / STATE).read_text(encoding="utf-8"))
@@ -237,6 +243,11 @@ def build_parser() -> argparse.ArgumentParser:
     tl.add_argument("--no-letter", action="store_true", help="skip the cover letter")
     tl.add_argument("--suggest", action="store_true", help="ask the model about gaps (advisory)")
     tl.add_argument("--force", action="store_true", help="regenerate even if up to date")
+    tl.add_argument(
+        "--template", default=None,
+        help="HTML/CSS template: built-in name, folder under resume/templates, or a path "
+        "(\"\" = plain layout)",
+    )
 
     cp = sub.add_parser("compare", parents=[common], help="same job through several models")
     _add_source_args(cp)

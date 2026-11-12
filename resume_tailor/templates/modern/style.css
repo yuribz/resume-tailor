@@ -1,0 +1,32 @@
+/* Layout knobs injected by resume-tailor: --scale (font), --gap (spacing), --margin, --top.
+   Use calc(Npt * var(--scale)) for sizes so the resume can shrink to fit one page. */
+:root { --ink: #1c2530; --muted: #5b6673; --accent: #1f5f8b; --rule: #c9d3dc; }
+
+body {
+  font-family: "Liberation Sans", Arial, "DejaVu Sans", sans-serif;  /* not Helvetica: fontconfig can map it to a bitmap font */
+  font-size: calc(10pt * var(--scale));
+  line-height: 1.32;
+  color: var(--ink);
+  margin: 0;
+}
+header { border-bottom: 2.5pt solid var(--accent); padding-bottom: calc(6pt * var(--gap)); }
+h1 { font-size: calc(24pt * var(--scale)); margin: 0; letter-spacing: 0.4pt; color: var(--accent); }
+.contact { margin: calc(3pt * var(--gap)) 0 0; font-size: calc(9.5pt * var(--scale)); color: var(--muted); }
+
+section { margin-top: calc(11pt * var(--gap)); }
+h2 {
+  font-size: calc(10.5pt * var(--scale)); margin: 0 0 calc(4pt * var(--gap));
+  text-transform: uppercase; letter-spacing: 1.2pt; color: var(--accent);
+  border-bottom: 0.75pt solid var(--rule); padding-bottom: 2pt;
+}
+h3 { font-size: calc(10.5pt * var(--scale)); margin: 0; }
+article { margin-top: calc(6pt * var(--gap)); break-inside: avoid; }
+article:first-of-type { margin-top: 0; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 12pt; }
+.when, .where { color: var(--muted); font-size: calc(9.5pt * var(--scale)); white-space: nowrap; }
+.where { margin: 0; white-space: normal; }
+ul { margin: calc(2pt * var(--gap)) 0 0; padding-left: 13pt; }
+li { margin: calc(1.5pt * var(--gap)) 0; }
+ul.skills { list-style: none; padding-left: 0; }
+ul.skills li { margin: calc(1pt * var(--gap)) 0; }
+p { margin: 0; }
