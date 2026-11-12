@@ -7,6 +7,7 @@ cannot add a claim to it. The HTML is rendered to PDF locally by WeasyPrint (no 
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,36 @@ def fingerprint(tpl: Path) -> str:
     return f"{tpl.name}:{h.hexdigest()[:16]}"
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def pretty_date(value: str) -> str:
+    """'2024-08' -> 'Aug 2024', 'present' -> 'Present'; anything else is shown as written."""
+    m = re.fullmatch(r"(\d{4})-(\d{2})", value.strip())
+    if m and 1 <= int(m.group(2)) <= 12:
+        return f"{_MONTHS[int(m.group(2)) - 1]} {m.group(1)}"
+    return "Present" if value.strip().lower() == "present" else value
+
+
+def pretty_range(start: str, end: str) -> str:
+    return f"{pretty_date(start)} \u2013 {pretty_date(end)}" if start or end else ""
+
+
+def _link(url: str) -> dict[str, str]:
+    href = url if re.match(r"[a-z]+:", url) else f"https://{url}"
+    return {"label": re.sub(r"^https?://(www\.)?", "", url).rstrip("/"), "href": href}
+
+
+def contact_items(t: TailoredResume) -> list[dict[str, str]]:
+    """Contact details in resume order, each with a label and (when linkable) an href."""
+    c = t.contact
+    items = [{"label": c.location, "href": ""}, {"label": c.phone, "href": ""}]
+    if c.email:
+        items.append({"label": c.email, "href": f"mailto:{c.email}"})
+    items += [_link(u) for u in c.links]
+    return [i for i in items if i["label"]]
+
+
 def context(t: TailoredResume) -> dict[str, Any]:
     """Plain data for templates. Bullets are strings; every string is already verified."""
     c = t.contact
@@ -63,12 +94,14 @@ def context(t: TailoredResume) -> dict[str, Any]:
         "contact": {"location": c.location, "email": c.email, "phone": c.phone,
                     "links": list(c.links)},
         "contact_line": _contact_line(t),
+        "contact_items": contact_items(t),
         "summary": t.summary,
         "skills": [{"group": g.group, "items": list(g.items)} for g in t.skills],
         "roles": [
             {"role": r.entry.role, "company": r.entry.company, "location": r.entry.location,
              "start": r.entry.start, "end": r.entry.end,
              "dates": _dates(r.entry.start, r.entry.end),
+             "dates_long": pretty_range(r.entry.start, r.entry.end),
              "bullets": [b.text for b in r.bullets]}
             for r in t.roles
         ],
@@ -78,7 +111,8 @@ def context(t: TailoredResume) -> dict[str, Any]:
         ],
         "education": [
             {"school": e.school, "degree": e.degree, "start": e.start, "end": e.end,
-             "dates": _dates(e.start, e.end)}
+             "dates": _dates(e.start, e.end), "dates_long": pretty_range(e.start, e.end),
+             "details": [d.text for d in e.details]}
             for e in t.education
         ],
         "certifications": [
