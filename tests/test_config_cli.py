@@ -221,6 +221,7 @@ def test_tailor_command_select_only_with_letter(
         "paragraphs": {"paragraphs": [
             "Acme's role needs Python. I built FastAPI microservices handling 2M requests per day "
             "on PostgreSQL. I managed 10 engineers."]},
+        "sentence": {"sentence": ""},  # nothing to repair it with
     })  # fmt: skip
     argv = ["tailor", "-c", str(cfg), "--file", str(posting), "--company", "Acme"]
     assert main(argv, client) == 0

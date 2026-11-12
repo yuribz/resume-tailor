@@ -40,8 +40,8 @@ resume-tailor review output/acme-backend-engineer-1234
 | File | What it is |
 |---|---|
 | `resume.md`, `resume.pdf` | Tailored resume. Single column, plain headings, no tables or icons. |
-| `cover_letter.md`, `cover_letter.pdf` | Under 250 words. Every sentence checked. |
-| `match.md` | Requirements vs your evidence, gaps, deal-breakers, flagged and removed lines. |
+| `cover_letter.md`, `cover_letter.pdf` | About 150 to 330 words, in a human voice. Every sentence checked. |
+| `match.md` | Requirements vs your evidence, gaps, deal-breakers, flagged and removed lines, and the letter sentences that bend or stretch (see below). |
 | `state.json` | What `review` reads. |
 
 ## Commands
@@ -104,9 +104,34 @@ input -> analyze -> match -> tailor -> verify -> letter -> output
 3. **Tailor** (code, optional LLM). Picks and orders bullets by verified evidence. Select-only by
    default: wording stays yours. `--rephrase` lets the model reword, and every rewrite is verified.
 4. **Verify** (code). See below.
-5. **Letter**. Fixed opening and closing sentences name the role and company; the model's sentences
-   in between are verified one by one. Rejected sentences are fed back to the model for up to two
-   more drafts, and the best draft is kept.
+5. **Letter**. See [Cover letter](#cover-letter).
+
+## Cover letter
+
+The model writes the whole letter, and every sentence it writes is verified. It gets more than
+bullets: each fact is labelled with where it happened (employer, role, dates, or project), the
+posting's responsibilities are given as the thread to tie the facts to, and the match result says
+which required skills you cover, which you only touch through a related skill, and which you lack.
+
+- **Names stay in.** Employers, projects and schools that own a fact may be named.
+- **Honest gaps.** For a skill the posting wants and you lack, the letter may say *"I haven't
+  worked with Terraform yet, but I'm keen to learn it."* It may never claim to have used it, nor
+  call you a quick learner.
+- **Bridges.** For a skill where you have a related one (PostgreSQL for MySQL), it may say your
+  PostgreSQL work carries over. Both lists appear in `match.md` under *skills it names without
+  claiming them*, so you can decide whether you are comfortable saying it.
+- **Interest is allowed.** Statements about what the role involves and why it appeals are not
+  experience claims, and may mention posting skills.
+- **Rejected sentences are repaired, not just dropped.** Each gets one short rewrite using the
+  specific finding ("verb 'designed': your bullet says 'built'"), and the rewrite is verified the
+  same way. What still fails is deleted and listed in `match.md`.
+- **Style is measured.** Clichés, length, sentences that all start with "I", a letter that never
+  names an employer, a gap it never addresses and pasted bullets all send the draft back (up to 3
+  drafts; the best is kept).
+- **A fixed opening or closing is added only if the model left the role or an invitation out.**
+- **Stretches are flagged, not hidden.** Wording that goes past your bullets without breaking a
+  number, tool, title or employer (for example a reflection like "which gave me insight into X")
+  is allowed but listed in `match.md` under *worded beyond your bullets*.
 
 ## How it stays truthful
 
@@ -120,13 +145,17 @@ model is asked whether a line is true. It checks:
   technical `assisted < built < designed`, people `mentored < led < managed`.
 - **Scope inflators** (`entire`, `company-wide`, `dozens`), **direction** (`reduced` vs `increased`).
 - **Novelty**: more than 35% new content words flags the line, which catches invented prose that
-  avoids every typed check. Letter sentences that claim experience are held to the same bar.
+  avoids every typed check. In the letter the bar is 45% per clause, with generic words (*data*,
+  *systems*, *experience*) not counted, and an outcome tacked onto a fact (`, ensuring ...`) is held
+  to 25%.
 
 A blocked rewrite never reaches the resume: your original bullet stays and the rewrite is shown in
 `review`. `--accept bullet-id` overrides that explicitly.
 
 **Known limits:** a paraphrase that reuses only source words but shifts meaning, and verbs not on a
-ladder, are not caught. That is why rewording is opt-in and `review` shows original and rewrite
+ladder, are not caught. In the letter, a sentence that claims past work in words the checker does
+not recognise as a claim is not caught either; the `match.md` lists exist so you can read the risky
+ones. That is why rewording is opt-in and `review` shows original and rewrite
 side by side. Read the output before you submit it.
 
 ## HTML/CSS templates

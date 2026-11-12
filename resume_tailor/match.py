@@ -137,6 +137,12 @@ def _term_result(term: str, resume: Resume, idx: AliasIndex) -> _TermResult:
     return _TermResult(term, state, tuple(same), tuple(related), skills, names)
 
 
+def term_state(term: str, resume: Resume) -> tuple[str, tuple[str, ...]]:
+    """How the resume relates to one skill: (covered|skill|related|missing, related names)."""
+    r = _term_result(term, resume, index_for(resume))
+    return r.state, r.related_names
+
+
 def _distinct_terms(terms: tuple[str, ...], idx: AliasIndex) -> list[str]:
     """Drop terms that are just another spelling of one already listed."""
     out: list[str] = []
