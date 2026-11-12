@@ -287,3 +287,8 @@ def test_a_short_resume_keeps_the_roomy_default_layout(resume: Resume) -> None:
     t = result(resume).tailored
     assert _resume_doc(t, True, RESUME_LAYOUTS[0]).page_no() == 1
     assert resume_pdf(t) == bytes(_resume_doc(t, True, RESUME_LAYOUTS[0]).output())
+
+
+def test_pdf_bytes_do_not_depend_on_the_clock(resume: Resume) -> None:
+    pdf = resume_pdf(result(resume).tailored)
+    assert b"D:20000101000000" in pdf  # a pinned date, so equal inputs give equal bytes

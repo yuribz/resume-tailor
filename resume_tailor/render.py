@@ -4,6 +4,7 @@ icons, images or text boxes. `match.md` is for you, not for submission, so it ma
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fpdf import FPDF
@@ -218,10 +219,15 @@ def _resume_doc(t: TailoredResume, compress: bool, layout: Layout) -> _Doc:
     def heading(name: str) -> None:
         pdf.space(3)
         pdf.para(name.upper(), 10.5, True, 1)
+_FIXED_DATE = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
 
     if t.summary:
         heading("Summary")
         pdf.para(t.summary)
+    # fpdf2 stamps the current time (to the second): that made equal inputs render unequal bytes
+    pdf.set_creation_date(_FIXED_DATE)
     if t.skills:
         heading("Skills")
         for g in t.skills:
