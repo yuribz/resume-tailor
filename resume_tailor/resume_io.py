@@ -276,9 +276,26 @@ def parse_resume(raw: Any) -> Resume:
     )
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """SafeLoader that refuses duplicate keys. Plain YAML keeps the last one and silently drops
+    the rest, which would delete whole sections (e.g. a second `projects:`) from your resume."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key!r}: merge the two sections into one",
+                    key_node.start_mark,
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
 def load_resume(path: Path) -> Resume:
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictLoader)  # noqa: S506
     except OSError as e:
         raise ResumeError(f"cannot read {path}: {e}") from e
     except yaml.YAMLError as e:

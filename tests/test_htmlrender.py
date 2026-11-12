@@ -135,3 +135,15 @@ def test_static_page_is_rejected_as_a_template(tmp_path: Path) -> None:
     (d / "resume.html").write_text("<h1>Someone</h1><ul><li>Fixed text</li></ul>", encoding="utf-8")
     with pytest.raises(TemplateError, match="no .*placeholders"):
         find_template("static", tmp_path)
+
+
+def test_pretty_dates_and_contact_items(tailored) -> None:  # type: ignore[no-untyped-def]
+    from resume_tailor.htmlrender import contact_items, pretty_date, pretty_range
+
+    assert pretty_date("2024-08") == "Aug 2024" and pretty_date("present") == "Present"
+    assert pretty_date("2019") == "2019" and pretty_date("2024-13") == "2024-13"
+    assert pretty_range("2023-05", "present") == "Mai 2023 – Present".replace("Mai", "May")
+    assert pretty_range("", "") == ""
+    items = contact_items(tailored)
+    assert any(i["href"].startswith("mailto:") for i in items)
+    assert all(i["label"] for i in items)

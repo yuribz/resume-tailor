@@ -85,3 +85,18 @@ def test_aliases_parse_same_and_related() -> None:
 def test_bad_aliases(bad: object) -> None:
     with pytest.raises(ResumeError, match="aliases"):
         parse_resume({"contact": {"name": "X"}, "aliases": bad})
+
+
+def test_duplicate_top_level_key_is_an_error_not_silent_data_loss(tmp_path: Path) -> None:
+    f = tmp_path / "r.yaml"
+    f.write_text(
+        "contact: {name: A}\n"
+        "experience: []\n"
+        "projects:\n"
+        "  - {id: a, name: A, bullets: []}\n"
+        "projects:\n"
+        "  - {id: b, name: B, bullets: []}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ResumeError, match="duplicate key 'projects'"):
+        load_resume(f)
