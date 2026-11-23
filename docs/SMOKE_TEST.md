@@ -45,7 +45,7 @@ prompts, adapters, or Ollama/model versions. Use a scratch folder with its own `
 ## 5. Models
 - [ ] `compare --models <small>,<big> --url ...`: same requirement count (or differences are
       understood); note seconds and tokens/second on this machine.
-- [ ] On the laptop (CPU only): time `tailor` once and record it; raise `llm.timeout_seconds`
+- [ ] On a CPU-only machine: time `tailor` once and record it; raise `llm.timeout_seconds`
       if it times out.
 
 ## 6. Privacy

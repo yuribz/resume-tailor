@@ -1,7 +1,7 @@
 # Copy to config.yaml (gitignored). Relative paths resolve against this file's folder.
 
 llm:
-  # light = qwen3:4b (CPU laptop), balanced = qwen3:8b, heavy = qwen3:14b (GPU desktop).
+  # light = qwen3:4b (CPU only), balanced = qwen3:8b, heavy = qwen3:14b (discrete GPU).
   # Any llm.* key you set below overrides the profile's preset.
   profile: heavy
   base_url: http://localhost:11434
@@ -23,4 +23,4 @@ tailor:
 jobpoller:
   # How `--job-id` reaches jobpoller. Read-only: only `jobpoller show <id> --json` is ever run.
   command: [jobpoller]
-  # config: ../jobpoller/config.yaml   # passed as `jobpoller show <id> --json --config ...`
+  # config: /path/to/jobpoller/config.yaml   # passed as `jobpoller show <id> --json --config ...`
