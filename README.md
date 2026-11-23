@@ -1,38 +1,114 @@
 # resume-tailor
 
-A local CLI companion to jobpoller. Give it one job posting
-and your master resume; it prepares a tailored resume and cover letter **for you to review and
+A personal tool I built for my own job search and I'm sharing as a working example, not as a
+product or an installable package. It takes one posting from my [jobpoller](https://github.com/yuribz/jobpoller)
+queue and my master resume, and prepares a tailored resume and cover letter **for me to read and
 submit by hand**, using a local model through Ollama.
 
-It never submits anything, never logs in anywhere, and never sends your resume off the machine.
+It only reorders, emphasizes and verifiably rewords what the master resume already says. It never
+invents a skill, employer, title, date or claim. Nothing it does submits or sends anything: no
+logins, no applications, no resume leaving the machine.
 
-## The rule everything else serves
-
-**Nothing in the output may be something your master resume doesn't say.** The model can select,
-order and (opt-in) reword. It cannot add an employer, title, date, degree, skill, number or
-technology. A skill the posting wants and you lack is reported as a gap.
-
-That is enforced by plain code, not by asking a model. See [How it stays truthful](#how-it-stays-truthful).
-
-## Setup
-
-```sh
-python -m venv .venv && .venv/bin/pip install -e '.[dev]'
-ollama pull qwen3:14b            # the heavy profile; see Profiles below
-cp config.example.yaml config.yaml
-.venv/bin/resume-tailor init     # checklist: config, master resume, Ollama, model, jobpoller
+```
+posting (jobpoller id, ATS URL, or text file)
+   -> analyze (LLM)  -> match (code)  -> tailor (code, optional LLM)  -> verify (code)  -> letter (LLM + code)
+   -> output/<company>-<title>-<id>/   resume + cover letter + a report of everything that needs my eyes
 ```
 
-Requires Python 3.10+, Ollama on `http://localhost:11434`, and (optional) `pdftotext` to inspect PDFs.
-Dependencies: `httpx`, `PyYAML`, `fpdf2` (PDF without a system binary).
+## Design constraints
 
-## Quick start
+These are deliberate and enforced by code and tests:
+
+- **Truthfulness is checked by code, not by asking a model.** Every generated line is compared to
+  the one master bullet it claims to come from: numbers, technologies, employers, titles, dates,
+  ownership verbs and scope words. See [How it stays truthful](#how-it-stays-truthful).
+- **Blocked rewrites never reach the resume.** If a rewrite fails verification, the original bullet
+  stays and the rewrite is shown in `review`. Only an explicit `--accept <bullet-id>` overrides that.
+- **Preview, then approve.** `tailor` prints what it did; `review` shows gaps, deal-breakers,
+  flagged lines and removed letter sentences, original beside rewrite. Rewording is opt-in
+  (`--rephrase`); by default bullets are selected and ordered, never reworded.
+- **Local only.** The only network calls are to Ollama on localhost and, if you use `--url`, the
+  public Greenhouse / Lever / Ashby posting endpoints. The master resume is only ever sent to the
+  local model.
+- **Nothing is submitted.** There is no code path that applies, logs in, or sends a message.
+- **Offline tests.** HTTP is mocked with `httpx.MockTransport` and the model is faked.
+
+## What's in it
+
+| Area | Modules |
+|---|---|
+| Input | `sources.py` (jobpoller `show --json`, ATS URL, text file), `models.py` (`Posting` and friends), `resume_io.py` (validated master resume), `importer.py` (draft a master from text) |
+| Understand the posting | `analyze.py` (quote-verified requirements, regex deal-breakers), `terms.py` (normalization, aliases, word-boundary matching), `match.py` (deterministic requirement matching) |
+| Tailor | `tailor.py` (select, order, optionally rephrase), `verify.py` (the truthfulness checks), `letter.py` and `letter_plan.py` (cover letter from labelled facts, sentence by sentence) |
+| Model | `llm.py` (cached, streaming Ollama client with JSON-schema output), `cache.py`, `compare.py` (same job through several models) |
+| Output | `render.py` (plain Markdown/PDF), `htmlrender.py` (optional HTML/CSS templates), `outputs.py` (files, state, idempotency), `report.py` (`review`) |
+| Wiring | `cli.py`, `pipeline.py`, `config.py`, `doctor.py` (the `init` checklist) |
+
+About 5k lines of typed Python with 356 offline tests. Verification, matching, parsing and rendering
+are pure functions, so they test without I/O.
+
+## How it connects to jobpoller
+
+[jobpoller](https://github.com/yuribz/jobpoller) finds and ranks postings and queues the good ones
+for me to read. resume-tailor is the next step for a posting I decide to pursue:
+`resume-tailor tailor --job-id 14` runs `jobpoller show 14 --json` and reads the posting from that
+JSON contract. It never opens jobpoller's database. jobpoller is optional: `--url` and `--file`
+work without it. The `llm.profile` presets (`light`, `balanced`, `heavy`) mirror jobpoller's.
+
+## How it was built
+
+Most of the code was written with [Claude Code](https://claude.com/claude-code), working under the
+rules in [CLAUDE.md](CLAUDE.md): the hard constraints above, the architecture to keep, and gates
+(`ruff`, `mypy --strict`, `pytest`) that must pass before every commit. I set the design, reviewed
+the changes, and kept the history in small single-purpose commits.
+
+## Try it yourself
+
+You need:
+
+- Python 3.10+.
+- [Ollama](https://ollama.com) running on `http://localhost:11434` with a model pulled (the default
+  `heavy` profile uses `qwen3:14b`, about 9 GB; `llm.profile: light` uses a 4B model for machines
+  without a discrete GPU).
+- A job posting. Optionally a [jobpoller](https://github.com/yuribz/jobpoller) queue for `--job-id`;
+  otherwise use `--url` or `--file`.
+- Your own resume. This repo contains only a fictional sample.
+- Optional: `pdftotext` to inspect the PDFs; the `html` extra (jinja2 + WeasyPrint, which needs
+  Pango on the system) for styled templates.
 
 ```sh
-resume-tailor import my-resume.md          # drafts resume/master.draft.yaml for you to correct
-# edit the draft, then: mv resume/master.draft.yaml resume/master.yaml
+git clone <this repo> && cd resume-tailor
+python -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'                  # httpx, PyYAML, fpdf2 + dev tools; '.[html]' adds templates
+ollama pull qwen3:14b
+cp config.example.yaml config.yaml       # then edit llm.profile and paths
+resume-tailor init                       # checklist: config, master resume, Ollama, model, jobpoller
+```
+
+Add your resume. Write it as structured YAML (see [`tests/fixtures/sample_resume.yaml`](tests/fixtures/sample_resume.yaml))
+at `resume/master.yaml`, or draft it from text and correct the draft:
+
+```sh
+resume-tailor import my-resume.md        # writes resume/master.draft.yaml; never touches your master
+# read it against your resume, fix it, then:
+mv resume/master.draft.yaml resume/master.yaml
+```
+
+Run it:
+
+```sh
 resume-tailor tailor --url https://jobs.lever.co/acme/1234     # or --job-id 14, or --file job.txt
 resume-tailor review output/acme-backend-engineer-1234
+```
+
+`resume/`, `output/`, `config.yaml`, caches and generated files are gitignored. Only
+`config.example.yaml` and the fictional sample are committed. The example config uses placeholders:
+edit `llm`, `resume`, and the `jobpoller` section for your setup before trusting the output.
+
+Run the checks:
+
+```sh
+ruff check . && mypy --strict resume_tailor && pytest
 ```
 
 `tailor` writes `output/<company>-<title>-<id>/`:
@@ -41,7 +117,7 @@ resume-tailor review output/acme-backend-engineer-1234
 |---|---|
 | `resume.md`, `resume.pdf` | Tailored resume. Single column, plain headings, no tables or icons. |
 | `cover_letter.md`, `cover_letter.pdf` | About 150 to 330 words, in a human voice. Every sentence checked. |
-| `match.md` | Requirements vs your evidence, gaps, deal-breakers, flagged and removed lines, and the letter sentences that bend or stretch (see below). |
+| `match.md` | Requirements vs your evidence, gaps, deal-breakers, flagged and removed lines, and the letter sentences that bend or stretch. |
 | `state.json` | What `review` reads. |
 
 ## Commands
@@ -87,11 +163,6 @@ aliases:                        # optional: your own vocabulary
 ```
 
 ## Pipeline
-
-```
-input -> analyze -> match -> tailor -> verify -> letter -> output
-         (LLM)      (code)   (code)     (code)    (LLM + code)
-```
 
 1. **Analyze** (LLM, JSON-schema output). Requirements, each with a verbatim quote from the posting.
    A requirement whose quote isn't in the posting is dropped and listed. Clearance, citizenship and
@@ -191,31 +262,35 @@ still renders, but cannot shrink, and you get a "pages > 1" warning. The tool al
 
 `llm.profile` mirrors jobpoller's. Any explicit `llm.*` key overrides the preset.
 
-| Profile | Model | Window | Measured here (RX 7900 GRE) |
+| Profile | Model | Window | Measured on one machine (16 GB discrete GPU) |
 |---|---|---|---|
 | `light` | qwen3:4b | 4096 | ~100 tokens/s; reads seniority less reliably |
 | `balanced` | qwen3:8b | 6144 | ~50 tokens/s |
 | `heavy` | qwen3:14b | 8192 | ~43 tokens/s; a full `tailor` run is 25–35 s |
 
-CPU-only speed (the laptop) has **not** been measured. Runs are cached per model call and per
-result, so an interrupted run resumes and an unchanged rerun does nothing. Use `compare` to measure
-on your hardware before choosing.
+CPU-only speed has **not** been measured. Runs are cached per model call and per result, so an
+interrupted run resumes and an unchanged rerun does nothing. Use `compare` to measure on your
+hardware before choosing.
 
 ## Idempotency
 
 `tailor` reuses `output/<dir>` when the resume file, posting text, model, window, temperature,
 options, prompts, **source code** and the current month are unchanged. Use `--force` to rebuild.
 
-## Development
+## Testing
 
-```sh
-.venv/bin/ruff check . && .venv/bin/mypy --strict resume_tailor && .venv/bin/pytest
-```
+Tests are offline. The verifier's tests include an adversarial bank, a generated mutation of every
+sample bullet, and a deliberately malicious fake model. Job-posting fixtures are invented
+(fictional companies). Before trusting a change to a check, delete the check and confirm a test
+fails. Manual verification against real services: [`docs/SMOKE_TEST.md`](docs/SMOKE_TEST.md).
 
-Tests are offline: HTTP is mocked with `httpx.MockTransport` and the model is faked. Nothing in
-the repo is personal: `resume/`, `output/`, `config.yaml`, caches and generated files are
-gitignored. The verifier's tests include an adversarial bank, a generated mutation of every sample
-bullet, and a deliberately malicious fake model. Before trusting a change to a check, delete the
-check and confirm a test fails.
+## Caveats
 
-Manual verification against real services: [`docs/SMOKE_TEST.md`](docs/SMOKE_TEST.md).
+- The verifier is strict but not perfect; see **Known limits**. Read the output before you submit it.
+- Developed and run on Linux with Ollama; other platforms are untested.
+- CPU-only speed is unmeasured.
+- This is a personal tool. Issues and PRs may go unanswered.
+
+## License
+
+[MIT](LICENSE)
