@@ -31,7 +31,7 @@ MAX_GAPS = 3
 @dataclass(frozen=True)
 class Fact:
     bullet: Bullet
-    where: str  # "Backend Engineer at Acme Corp (2021-2024)" / "personal project Snek Compiler"
+    where: str  # "Backend Engineer at Acme Corp (2021-2024)" / "personal project Tiny Compiler"
     owner: str  # employer or project name
 
 

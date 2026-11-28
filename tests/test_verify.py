@@ -394,15 +394,15 @@ def test_letter_may_name_a_project_or_employer_that_owns_the_fact(
     resume: Resume, tmp_path: Path
 ) -> None:
     """The old engine stripped names it had never shown the model; names that own the fact pass."""
-    text = SAMPLE.read_text().replace("name: logtail", "name: Snek Compiler")
+    text = SAMPLE.read_text().replace("name: logtail", "name: Tiny Compiler")
     p = tmp_path / "resume.yaml"
     p.write_text(text)
     r = load_resume(p)
     ok, blocks, _ = _letter(
-        "In my Snek Compiler project I wrote a Go CLI that tails and filters structured logs.", r
+        "In my Tiny Compiler project I wrote a Go CLI that tails and filters structured logs.", r
     )
     assert ok, blocks
-    ok, blocks, _ = _letter("In my Snek Compiler project I built FastAPI microservices.", r)
+    ok, blocks, _ = _letter("In my Tiny Compiler project I built FastAPI microservices.", r)
     assert not ok  # the name does not make an unrelated claim true
 
 

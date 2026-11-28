@@ -219,3 +219,7 @@ bullet, and a deliberately malicious fake model. Before trusting a change to a c
 check and confirm a test fails.
 
 Manual verification against real services: [`docs/SMOKE_TEST.md`](docs/SMOKE_TEST.md).
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
